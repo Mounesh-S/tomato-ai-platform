@@ -1,5 +1,6 @@
+FROM ghcr.io/astral-sh/uv:0.13 AS uv
+
 FROM python:3.12-slim
-COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /bin/uv
 ENV PYTHONUNBUFFERED=1 UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/app/.venv
 WORKDIR /app
 
@@ -9,11 +10,13 @@ COPY pyproject.toml uv.lock ./
 COPY libs/common/pyproject.toml libs/common/
 COPY services/gateway/pyproject.toml services/gateway/
 COPY services/control-plane/pyproject.toml services/control-plane/
-RUN uv sync --frozen --no-dev --no-install-workspace --package ${PACKAGE}
+RUN --mount=from=uv,source=/uv,target=/bin/uv \
+    uv sync --frozen --no-dev --no-install-workspace --package ${PACKAGE}
 
 COPY libs libs
 COPY services services
-RUN uv sync --frozen --no-dev --package ${PACKAGE}
+RUN --mount=from=uv,source=/uv,target=/bin/uv \
+    uv sync --frozen --no-dev --package ${PACKAGE}
 
 RUN useradd --system --no-create-home app
 USER app
