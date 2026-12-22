@@ -53,6 +53,9 @@ class TraceRecord:
     latency_ms: float
     first_token_ms: float | None
     gateway_overhead_ms: float | None
+    # Fields added later have defaults, so traces queued by an older gateway still load.
+    pii_redacted_count: int = 0
+    json_repair_used: bool = False
 
     def to_json(self) -> bytes:
         # default=str covers asyncpg's own UUID type, which orjson does not know.

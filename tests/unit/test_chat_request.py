@@ -1,7 +1,7 @@
 import orjson
 import pytest
 
-from gateway.api.chat_completions import parse_chat_request
+from gateway.chat_request import parse_chat_request
 from gateway.errors import GatewayError
 
 

@@ -3,7 +3,12 @@ name = "tomato-gateway"
 version = "0.1.0"
 description = "Data plane: OpenAI-compatible LLM gateway"
 requires-python = ">=3.12"
-dependencies = ["tomato-common", "orjson>=3.10", "httpx>=0.28"]
+dependencies = [
+    "tomato-common",
+    "orjson>=3.10",
+    "httpx>=0.28",
+    "jsonschema>=4.23",
+]
 
 [build-system]
 requires = ["hatchling"]

@@ -5,7 +5,17 @@ requires-python = ">=3.12"
 dependencies = ["tomato-common", "tomato-gateway", "tomato-control-plane", "tomato-trace-worker"]
 
 [dependency-groups]
-dev = ["ruff>=0.8", "mypy>=1.13", "asyncpg-stubs>=0.30", "types-pyyaml>=6.0", "pytest>=8.3", "pytest-asyncio>=0.24", "fakeredis[lua]>=2.26", "openai>=1.60"]
+dev = [
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "asyncpg-stubs>=0.30",
+    "types-pyyaml>=6.0",
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "fakeredis[lua]>=2.26",
+    "openai>=1.60",
+    "types-jsonschema>=4.23",
+]
 
 [tool.uv]
 package = false

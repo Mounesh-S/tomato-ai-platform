@@ -13,8 +13,10 @@ INSERT_TRACE = """
 INSERT INTO traces (request_id, started_at, team_id, api_key_id, session_id, route_name, strategy,
                     requested_model, provider, model_id, stream, status, http_status, error_type,
                     error_message, attempts, used_fallback, prompt_tokens, completion_tokens,
-                    usage_estimated, cost_micro_inr, latency_ms, first_token_ms, gateway_overhead_ms)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)
+                    usage_estimated, cost_micro_inr, latency_ms, first_token_ms, gateway_overhead_ms,
+                    pii_redacted_count, json_repair_used)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24,
+        $25, $26)
 ON CONFLICT (request_id) DO NOTHING
 """
 
@@ -67,6 +69,8 @@ class PostgresTraceWriter:
                     record.latency_ms,
                     record.first_token_ms,
                     record.gateway_overhead_ms,
+                    record.pii_redacted_count,
+                    record.json_repair_used,
                 )
                 for record in trace_records
             ],

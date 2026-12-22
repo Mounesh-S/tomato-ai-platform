@@ -18,7 +18,7 @@ def test_answered_request_records_model_attempts_usage_and_overhead() -> None:
     ]
     trace.execution_report.final_model = make_model("beta", "beta")
     trace.mark_response_started()
-    trace.record_usage(TokenUsage(prompt_tokens=12, completion_tokens=30, estimated=False), cost_micro_inr=900)
+    trace.add_usage(TokenUsage(prompt_tokens=12, completion_tokens=30, estimated=False), cost_micro_inr=900)
 
     trace_record = trace.finish(TraceStatus.OK, 200)
 
@@ -38,6 +38,12 @@ def test_rejected_request_is_still_a_full_record() -> None:
     assert trace_record.gateway_overhead_ms is None
     assert trace_record.error_message is not None
     assert len(trace_record.error_message) == 300
+
+
+def test_personal_data_in_error_text_is_hidden_in_the_trace() -> None:
+    trace = RequestTrace("req-4", make_team(), session_id=None)
+    trace_record = trace.finish(TraceStatus.ERROR, 422, "json_schema_validation_failed", "$.id: '9876543210' is bad")
+    assert trace_record.error_message == "$.id: '[PHONE_1]' is bad"
 
 
 def test_record_survives_the_trip_through_json() -> None:

@@ -1,6 +1,7 @@
 import datetime
 import time
 
+from gateway.guardrails.pii_redaction import PiiRedaction
 from gateway.limits.token_usage import TokenUsage
 from gateway.routing.fallback_executor import ExecutionReport
 from gateway.team_lookup import RoutePolicy, TeamContext
@@ -8,6 +9,13 @@ from tomato_common.traces import TraceAttempt, TraceRecord, TraceStatus
 
 MAX_ERROR_LENGTH = 300
 MAX_SESSION_ID_LENGTH = 128
+
+
+def safe_error_text(error_message: str | None) -> str | None:
+    # Error text can quote what the user or model wrote, so traces get it with personal data hidden.
+    if not error_message:
+        return None
+    return PiiRedaction().redact_text(error_message)[:MAX_ERROR_LENGTH]
 
 
 class RequestTrace:
@@ -25,6 +33,8 @@ class RequestTrace:
         self._response_started_ms: float | None = None
         self._token_usage: TokenUsage | None = None
         self._cost_micro_inr = 0
+        self._pii_redacted_count = 0
+        self._json_repair_used = False
 
     def describe_request(self, requested_model: str, stream: bool, route: RoutePolicy) -> None:
         self._requested_model = requested_model
@@ -34,9 +44,15 @@ class RequestTrace:
     def mark_response_started(self) -> None:
         self._response_started_ms = self._elapsed_ms()
 
-    def record_usage(self, token_usage: TokenUsage, cost_micro_inr: int) -> None:
-        self._token_usage = token_usage
-        self._cost_micro_inr = cost_micro_inr
+    def add_usage(self, token_usage: TokenUsage, cost_micro_inr: int) -> None:
+        self._token_usage = token_usage if self._token_usage is None else self._token_usage + token_usage
+        self._cost_micro_inr += cost_micro_inr
+
+    def record_pii_redacted(self, redacted_count: int) -> None:
+        self._pii_redacted_count = redacted_count
+
+    def mark_json_repair_used(self) -> None:
+        self._json_repair_used = True
 
     def finish(
         self,
@@ -63,7 +79,7 @@ class RequestTrace:
             status=status,
             http_status=http_status,
             error_type=error_type,
-            error_message=error_message[:MAX_ERROR_LENGTH] if error_message else None,
+            error_message=safe_error_text(error_message),
             attempts=tuple(
                 TraceAttempt(
                     provider=attempt.provider_name,
@@ -71,7 +87,7 @@ class RequestTrace:
                     outcome=attempt.outcome,
                     duration_ms=round(attempt.duration_ms, 1),
                     status_code=attempt.status_code,
-                    error_message=attempt.error_message,
+                    error_message=safe_error_text(attempt.error_message),
                 )
                 for attempt in report.attempts
             ),
@@ -85,6 +101,8 @@ class RequestTrace:
             if self._stream and self._response_started_ms is not None
             else None,
             gateway_overhead_ms=self._gateway_overhead_ms(),
+            pii_redacted_count=self._pii_redacted_count,
+            json_repair_used=self._json_repair_used,
         )
 
     def _gateway_overhead_ms(self) -> float | None:

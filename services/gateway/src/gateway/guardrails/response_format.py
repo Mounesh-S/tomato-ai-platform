@@ -1,0 +1,64 @@
+from typing import Any, Protocol
+
+import jsonschema
+import orjson
+
+from gateway.errors import invalid_request
+from gateway.providers.base import ChatBody
+
+MAX_REPORTED_ERRORS = 5
+
+
+class AnswerCheck(Protocol):
+    def find_errors(self, answer_text: str) -> list[str]: ...
+
+
+class JsonObjectCheck:
+    def find_errors(self, answer_text: str) -> list[str]:
+        try:
+            answer = orjson.loads(answer_text)
+        except orjson.JSONDecodeError as error:
+            return [f"not valid JSON: {error}"]
+        return [] if isinstance(answer, dict) else ["the answer must be a JSON object"]
+
+
+class JsonSchemaCheck:
+    def __init__(self, schema: dict[str, Any]) -> None:
+        try:
+            jsonschema.Draft202012Validator.check_schema(schema)
+        except jsonschema.SchemaError as error:
+            message = f"response_format.json_schema.schema is not a valid JSON schema: {error.message}"
+            raise invalid_request(message) from error
+        self._validator = jsonschema.Draft202012Validator(schema)
+
+    def find_errors(self, answer_text: str) -> list[str]:
+        try:
+            answer = orjson.loads(answer_text)
+        except orjson.JSONDecodeError as error:
+            return [f"not valid JSON: {error}"]
+        errors = sorted(self._validator.iter_errors(answer), key=lambda error: list(error.absolute_path))
+        return [f"{error.json_path}: {error.message}" for error in errors[:MAX_REPORTED_ERRORS]]
+
+
+def answer_check_for(response_format: object) -> AnswerCheck | None:
+    if not isinstance(response_format, dict) or response_format.get("type") in (None, "text"):
+        return None
+    if response_format["type"] == "json_object":
+        return JsonObjectCheck()
+    if response_format["type"] == "json_schema":
+        json_schema = response_format.get("json_schema")
+        if not isinstance(json_schema, dict) or not isinstance(json_schema.get("schema"), dict):
+            raise invalid_request("response_format.json_schema.schema must be a JSON schema object")
+        return JsonSchemaCheck(json_schema["schema"])
+    raise invalid_request(f"response_format.type '{response_format['type']}' is not supported")
+
+
+def answer_errors(answer_check: AnswerCheck, completion: ChatBody) -> tuple[str | None, list[str]]:
+    # Returns the first failing answer and its errors; answers that only call tools are not checked.
+    for choice in completion.get("choices") or []:
+        content = (choice.get("message") or {}).get("content")
+        if isinstance(content, str):
+            errors = answer_check.find_errors(content)
+            if errors:
+                return content, errors
+    return None, []

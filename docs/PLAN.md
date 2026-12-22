@@ -137,7 +137,7 @@ Speed tricks: uvicorn + uvloop, several workers, `orjson`, one shared `httpx` cl
   - PAN: `[A-Z]{3}[ABCFGHLJPT][A-Z][0-9]{4}[A-Z]`
   - One compiled pattern, run in an executor.
   - The model sees `[PHONE_1]`. The mapping lives only in memory for that request, so real values go back into the answer and tool-call arguments. **Stream-safe restore**: hold back text that could be the start of a placeholder until the next chunk.
-- **Blocked topics** per team: keyword match first, embedding check only if needed. Blocked → 400 `{"error":{"type":"blocked_topic",...}}`.
+- **Blocked topics** per team: keyword match first (whole words at word starts, user messages only), embedding check only if needed (comes with the embedding model in the cache task). Blocked → 400 `{"error":{"type":"blocked_topic",...}}`.
 - **JSON schema**: if `response_format: {type: "json_schema"}` → validate on our side (all providers). Invalid → **one repair call** → still invalid → 422 with the errors. Streams with a schema are buffered.
 
 ### M6 — Prompt registry and evals

@@ -29,7 +29,7 @@ One task at a time. For each task:
 | 16 | Live on Azure: VM, Caddy HTTPS, incognito check | deploying safely | Deploy to Azure | done |
 | 17 | Budgets (tokens + ₹) and RPM per key, clear 429s, usage ledger (M3) | atomic limits in Redis | Add budgets and rate limits | done |
 | 18 | Traces: queue → Redis Streams → trace worker → Postgres (M7) | async pipelines | Add async trace pipeline | done |
-| 19 | Guardrails: PII redaction + restore, blocked topics, JSON schema repair (M5) | safe LLM input/output | Add guardrails | todo |
+| 19 | Guardrails: PII redaction + restore, blocked topics, JSON schema repair (M5) | safe LLM input/output | Add guardrails | done |
 | 20 | Cache: exact (Redis) + semantic (pgvector), hit rate (M4) | embeddings, similarity | Add exact and semantic cache | todo |
 | 21 | Prompt registry: versions, labels, promote without deploy (M6) | config without deploys | Add prompt registry | todo |
 | 22 | Eval runner: datasets, v1 vs v2 × 2 models, report (M6) | measuring LLM quality | Add eval runner | todo |
