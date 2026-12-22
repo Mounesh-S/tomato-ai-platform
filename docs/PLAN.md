@@ -142,7 +142,7 @@ Speed tricks: uvicorn + uvloop, several workers, `orjson`, one shared `httpx` cl
 
 ### M6 — Prompt registry and evals
 - Tables: `prompts`, `prompt_versions` (template with `{{variables}}`, model, params), `prompt_labels` (`production`, `staging`).
-- **Promote without deploy**: move the label → pub/sub message + version bump → all gateways reload within ~2 s.
+- **Promote without deploy**: move the label → a trigger bumps `config_version` → every gateway's 2 s poll drops its cached prompts. Apps call `X-Tomato-Prompt: name`, `name@label` or `name@3` with `prompt_variables` in the body. Prompts are per team, managed with the team key: `POST /api/prompts/{name}/versions`, `GET /api/prompts[/{name}]`, `PUT /api/prompts/{name}/labels/{label}`.
 - Each trace records prompt name + version.
 - **Eval datasets**: items with inputs + expected output. Scorers: `exact`, `json_fields` first; `llm_judge` (1–5, temperature 0, judge model ≠ tested model) last.
 - **Eval run**: prompt versions × models. Runner calls the gateway (cache bypass), bounded concurrency, per-item timeout, stores raw outputs so scores can be recomputed.

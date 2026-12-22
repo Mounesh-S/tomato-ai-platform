@@ -36,6 +36,8 @@ class RequestTrace:
         self._pii_redacted_count = 0
         self._json_repair_used = False
         self._cache_result: str | None = None
+        self._prompt_name: str | None = None
+        self._prompt_version: int | None = None
         self._cached_model_id: str | None = None
 
     def describe_request(self, requested_model: str, stream: bool, route: RoutePolicy) -> None:
@@ -55,6 +57,10 @@ class RequestTrace:
 
     def mark_json_repair_used(self) -> None:
         self._json_repair_used = True
+
+    def record_prompt(self, prompt_name: str, prompt_version: int) -> None:
+        self._prompt_name = prompt_name
+        self._prompt_version = prompt_version
 
     def record_cache_result(self, cache_result: str, cached_model_id: str | None = None) -> None:
         self._cache_result = cache_result
@@ -110,6 +116,8 @@ class RequestTrace:
             pii_redacted_count=self._pii_redacted_count,
             json_repair_used=self._json_repair_used,
             cache_result=self._cache_result,
+            prompt_name=self._prompt_name,
+            prompt_version=self._prompt_version,
         )
 
     def _gateway_overhead_ms(self) -> float | None:

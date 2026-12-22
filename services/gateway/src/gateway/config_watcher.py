@@ -9,7 +9,7 @@ logger = logging.getLogger("config_watcher")
 
 
 class ConfigVersionWatcher:
-    # Polls the one-row config_version table and calls on_change when teams, keys or routes change.
+    # Polls the one-row config_version table and calls on_change when teams, keys, routes or prompt labels change.
     def __init__(self, postgres_pool: asyncpg.Pool, poll_interval_s: float, on_change: Callable[[], None]) -> None:
         self._postgres_pool = postgres_pool
         self._poll_interval_s = poll_interval_s

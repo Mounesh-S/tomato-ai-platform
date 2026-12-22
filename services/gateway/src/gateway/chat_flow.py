@@ -7,14 +7,15 @@ from fastapi.responses import StreamingResponse
 
 from gateway.caching.cache_key import CacheKey, cache_key_for, is_cacheable
 from gateway.caching.response_cache import CacheLookup
-from gateway.chat_request import parse_chat_request
-from gateway.errors import GatewayError, json_response
+from gateway.chat_request import ChatCompletionRequest, parse_chat_request
+from gateway.errors import GatewayError, invalid_request, json_response
 from gateway.gateway_state import GatewayState
 from gateway.guardrails.blocked_topics import reject_blocked_topics
 from gateway.guardrails.pii_redaction import PiiRedaction
 from gateway.guardrails.response_format import AnswerCheck, answer_check_for, answer_errors
 from gateway.limits.token_usage import answer_characters_in_completion, usage_or_estimate
 from gateway.limits.usage_limiter import Reservation
+from gateway.prompts.prompt_template import render_messages
 from gateway.providers.base import ChatBody
 from gateway.routing.chaos import parse_chaos_header
 from gateway.routing.fallback_executor import ExecutionReport
@@ -33,6 +34,7 @@ STREAM_OUTCOME_TRACE_STATUS = {
     StreamOutcome.PROVIDER_ERROR: (TraceStatus.ERROR, 200),
     StreamOutcome.CLIENT_GONE: (TraceStatus.CANCELLED, CLIENT_CLOSED_REQUEST),
 }
+AUTO_MODEL = "auto"
 # Sent as X-Tomato-Cache: bypass, e.g. by the eval runner, which must measure real model answers.
 CACHE_BYPASS = "bypass"
 REPAIR_INSTRUCTION = (
@@ -47,6 +49,7 @@ class TomatoOptions:
     route_name: str | None = None
     chaos: str | None = None
     cache: str | None = None
+    prompt: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,14 +127,14 @@ class ChatCompletionFlow:
         chat_request = parse_chat_request(raw_body)
         route = self._team.route_named(options.route_name)
         self._trace.describe_request(chat_request.model, chat_request.stream, route)
-        reject_blocked_topics(self._team.blocked_topics, chat_request.messages)
-        chat_body = chat_request.model_dump(exclude_unset=True)
+        chat_body = await self._body_with_prompt(chat_request, options.prompt)
+        reject_blocked_topics(self._team.blocked_topics, chat_body["messages"])
         answer_check = answer_check_for(chat_body.get("response_format"))
         redaction = PiiRedaction()
         if len(raw_body) > REDACT_IN_THREAD_BYTES:
-            chat_body["messages"] = await asyncio.to_thread(redaction.redact_messages, chat_request.messages)
+            chat_body["messages"] = await asyncio.to_thread(redaction.redact_messages, chat_body["messages"])
         else:
-            chat_body["messages"] = redaction.redact_messages(chat_request.messages)
+            chat_body["messages"] = redaction.redact_messages(chat_body["messages"])
         self._trace.record_pii_redacted(redaction.redacted_count)
         streams_from_provider = chat_request.stream and answer_check is None
         if not streams_from_provider:
@@ -150,14 +153,30 @@ class ChatCompletionFlow:
         return PreparedChat(
             chat_body=chat_body,
             route=route,
-            planned_models=gateway.route_planner.plan_models(chat_request.model, route, stream=streams_from_provider),
+            planned_models=gateway.route_planner.plan_models(chat_body["model"], route, stream=streams_from_provider),
             chaos_providers=chaos_providers,
             redaction=redaction,
             answer_check=answer_check,
             stream_to_client=chat_request.stream,
             client_wants_usage=bool((chat_request.stream_options or {}).get("include_usage")),
-            cache_key=cache_key_for(chat_body, route, chat_request.model) if use_cache else None,
+            cache_key=cache_key_for(chat_body, route, chat_body["model"]) if use_cache else None,
         )
+
+    async def _body_with_prompt(self, chat_request: ChatCompletionRequest, prompt_reference: str | None) -> ChatBody:
+        chat_body = chat_request.model_dump(exclude_unset=True)
+        prompt_variables = chat_body.pop("prompt_variables", None) or {}
+        if prompt_reference:
+            prompt = await self._gateway.prompt_registry.find(self._team.team_id, prompt_reference)
+            self._trace.record_prompt(prompt.name, prompt.version)
+            # The prompt's settings are defaults: anything the request sets itself wins.
+            chat_body = {**prompt.params, **chat_body}
+            prompt_messages = render_messages(prompt.name, prompt.messages, prompt_variables)
+            chat_body["messages"] = [*prompt_messages, *chat_body.get("messages", [])]
+            if prompt.model and chat_body["model"] == AUTO_MODEL:
+                chat_body["model"] = prompt.model
+        if not chat_body.get("messages"):
+            raise invalid_request("messages: at least one message is needed, or a prompt named in X-Tomato-Prompt")
+        return chat_body
 
     async def _checked_answer(self, prepared: PreparedChat, reservation: Reservation) -> tuple[ChatBody, list[str]]:
         # Returns the answer and, if it still breaks the requested format after one repair try, what is wrong.

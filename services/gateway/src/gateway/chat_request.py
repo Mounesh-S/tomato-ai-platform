@@ -10,7 +10,9 @@ class ChatCompletionRequest(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     model: str = Field(min_length=1)
-    messages: list[dict[str, Any]] = Field(min_length=1)
+    # May be empty when the X-Tomato-Prompt header supplies the messages.
+    messages: list[dict[str, Any]] = Field(default_factory=list)
+    prompt_variables: dict[str, Any] | None = None
     stream: bool = False
     stream_options: dict[str, Any] | None = None
     max_tokens: int | None = Field(default=None, gt=0)

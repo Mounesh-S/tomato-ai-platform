@@ -10,6 +10,7 @@ from gateway.config_watcher import ConfigVersionWatcher
 from gateway.limits.usage_accounting import UsageAccounting
 from gateway.limits.usage_ledger import UsageLedger
 from gateway.limits.usage_limiter import UsageLimiter
+from gateway.prompts.prompt_registry import PromptRegistry
 from gateway.providers.base import ProviderAdapter
 from gateway.providers.registry import build_provider_adapters
 from gateway.routing.circuit_breaker import BreakerSettings, CircuitBreaker
@@ -32,6 +33,7 @@ class GatewayState:
     usage_accounting: UsageAccounting
     trace_publisher: TracePublisher
     response_cache: ResponseCache
+    prompt_registry: PromptRegistry
     cache_max_temperature: float
     provider_adapters: dict[str, ProviderAdapter]
     chaos_header_enabled: bool
@@ -44,8 +46,14 @@ async def set_up_gateway(app: FastAPI, connections: Connections) -> AsyncIterato
     provider_adapters = build_provider_adapters(provider_catalog, settings)
     latency_tracker = LatencyTracker()
     team_lookup = TeamLookup(connections.postgres_pool, settings.default_rpm, settings.key_cache_ttl_s)
+    prompt_registry = PromptRegistry(connections.postgres_pool, settings.key_cache_ttl_s)
+
+    def forget_cached_config() -> None:
+        team_lookup.forget_all()
+        prompt_registry.forget_all()
+
     config_watcher = ConfigVersionWatcher(
-        connections.postgres_pool, settings.config_poll_interval_s, on_change=team_lookup.forget_all
+        connections.postgres_pool, settings.config_poll_interval_s, on_change=forget_cached_config
     )
     circuit_breaker = CircuitBreaker(
         connections.redis_client,
@@ -85,6 +93,7 @@ async def set_up_gateway(app: FastAPI, connections: Connections) -> AsyncIterato
         ),
         trace_publisher=trace_publisher,
         response_cache=response_cache,
+        prompt_registry=prompt_registry,
         cache_max_temperature=settings.cache_max_temperature,
         provider_adapters=provider_adapters,
         chaos_header_enabled=settings.chaos_header_enabled,

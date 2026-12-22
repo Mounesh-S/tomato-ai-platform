@@ -22,13 +22,16 @@ async def create_chat_completion(
     x_tomato_chaos: Annotated[str | None, Header()] = None,
     x_tomato_session: Annotated[str | None, Header()] = None,
     x_tomato_cache: Annotated[str | None, Header()] = None,
+    x_tomato_prompt: Annotated[str | None, Header()] = None,
 ) -> Response:
     # Requests without a valid key are not traced, so key-guessing bots can't fill the trace table.
     team = await gateway.team_lookup.find_team_by_api_key(authorization)
     trace = RequestTrace(uuid.uuid4().hex, team, x_tomato_session)
     publish_trace = gateway.trace_publisher.publish
     try:
-        options = TomatoOptions(route_name=x_tomato_route, chaos=x_tomato_chaos, cache=x_tomato_cache)
+        options = TomatoOptions(
+            route_name=x_tomato_route, chaos=x_tomato_chaos, cache=x_tomato_cache, prompt=x_tomato_prompt
+        )
         return await ChatCompletionFlow(gateway, team, trace).run(await request.body(), options)
     except GatewayError as error:
         error.headers["X-Tomato-Request-Id"] = trace.request_id

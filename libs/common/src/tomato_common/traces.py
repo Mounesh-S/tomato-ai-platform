@@ -57,6 +57,8 @@ class TraceRecord:
     pii_redacted_count: int = 0
     json_repair_used: bool = False
     cache_result: str | None = None
+    prompt_name: str | None = None
+    prompt_version: int | None = None
 
     def to_json(self) -> bytes:
         # default=str covers asyncpg's own UUID type, which orjson does not know.
