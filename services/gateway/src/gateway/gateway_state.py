@@ -4,6 +4,8 @@ from dataclasses import dataclass
 
 from fastapi import FastAPI, Request
 
+from gateway.caching.response_cache import ResponseCache
+from gateway.caching.text_embedder import FastEmbedTextEmbedder
 from gateway.config_watcher import ConfigVersionWatcher
 from gateway.limits.usage_accounting import UsageAccounting
 from gateway.limits.usage_ledger import UsageLedger
@@ -29,6 +31,8 @@ class GatewayState:
     fallback_executor: FallbackExecutor
     usage_accounting: UsageAccounting
     trace_publisher: TracePublisher
+    response_cache: ResponseCache
+    cache_max_temperature: float
     provider_adapters: dict[str, ProviderAdapter]
     chaos_header_enabled: bool
 
@@ -56,6 +60,11 @@ async def set_up_gateway(app: FastAPI, connections: Connections) -> AsyncIterato
     usage_ledger = UsageLedger(connections.postgres_pool)
     usage_limiter = UsageLimiter(connections.redis_client, usage_ledger, settings.reservation_ttl_s)
     trace_publisher = TracePublisher(connections.redis_client)
+    response_cache = ResponseCache(
+        connections.postgres_pool,
+        FastEmbedTextEmbedder(settings.embedding_model, settings.embedding_model_dir, settings.embedding_threads),
+        settings.cache_cleanup_interval_s,
+    )
     app.state.gateway = GatewayState(
         provider_catalog=provider_catalog,
         team_lookup=team_lookup,
@@ -75,6 +84,8 @@ async def set_up_gateway(app: FastAPI, connections: Connections) -> AsyncIterato
             settings.max_reserved_completion_tokens,
         ),
         trace_publisher=trace_publisher,
+        response_cache=response_cache,
+        cache_max_temperature=settings.cache_max_temperature,
         provider_adapters=provider_adapters,
         chaos_header_enabled=settings.chaos_header_enabled,
     )
@@ -83,8 +94,10 @@ async def set_up_gateway(app: FastAPI, connections: Connections) -> AsyncIterato
         await circuit_breaker.start()
         usage_ledger.start()
         trace_publisher.start()
+        response_cache.start()
         yield
     finally:
+        await response_cache.stop()
         await usage_limiter.wait_for_settlements()
         await trace_publisher.stop()
         await usage_ledger.stop()

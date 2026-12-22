@@ -59,6 +59,12 @@ class Settings(BaseSettings):
     default_route_max_retries: int = 2
     default_cache_threshold: float = 0.92
     default_cache_ttl_s: int = 3600
+    # Answers asked for with more randomness than this are not reused.
+    cache_max_temperature: float = 0.7
+    cache_cleanup_interval_s: float = 600.0
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    embedding_model_dir: Path = Path("/app/models")
+    embedding_threads: int = 2
 
     def postgres_connect_args(self) -> PostgresConnectArgs:
         return PostgresConnectArgs(

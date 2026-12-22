@@ -13,6 +13,13 @@ class NewApiKey:
     key_hash: bytes
 
 
+def key_from_authorization_header(authorization_header: str | None) -> str | None:
+    scheme, _, plain_key = (authorization_header or "").partition(" ")
+    if scheme.lower() != "bearer" or not plain_key.strip():
+        return None
+    return plain_key.strip()
+
+
 def hash_api_key(plain_key: str) -> bytes:
     return hashlib.sha256(plain_key.encode()).digest()
 

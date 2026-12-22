@@ -116,3 +116,24 @@ def test_wrong_key_is_rejected() -> None:
     bad_client = openai.OpenAI(api_key="tmt_wrong", base_url=f"{BASE_URL}/v1", max_retries=0)
     with pytest.raises(openai.AuthenticationError):
         bad_client.chat.completions.create(model="auto", messages=CHAT_MESSAGES)
+
+
+def test_repeat_question_is_served_from_this_teams_cache(client: openai.OpenAI, api_key: str) -> None:
+    question = [{"role": "user", "content": "In one word, what colour is a ripe tomato?"}]
+    client.chat.completions.create(model="auto", messages=question)
+    repeat = client.chat.completions.with_raw_response.create(model="auto", messages=question)
+    assert repeat.headers["X-Tomato-Cache"] == "exact_hit"
+    assert repeat.parse().choices[0].message.content
+
+    other_team_key = httpx.post(f"{BASE_URL}/api/eval/team", timeout=10).json()["api_key"]
+    other_team = openai.OpenAI(api_key=other_team_key, base_url=f"{BASE_URL}/v1", max_retries=0)
+    assert (
+        other_team.chat.completions.with_raw_response.create(model="auto", messages=question).headers["X-Tomato-Cache"]
+        == "miss"
+    )
+
+
+def test_cache_hit_rate_metric(api_key: str) -> None:
+    response = httpx.get(f"{BASE_URL}/api/metrics/cache", headers={"Authorization": f"Bearer {api_key}"}, timeout=10)
+    assert response.status_code == 200
+    assert 0 <= response.json()["hit_rate"] <= 1

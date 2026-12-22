@@ -28,3 +28,6 @@ We decide one item at a time. No code until all are decided.
 | 12 | Repo layout | decided | One repo: services/{gateway,control-plane,trace-worker,eval-runner}, apps/{refund-agent,admin-ui}, libs/common, one docker-compose.yml at root |
 | 13 | Connection pooling (PgBouncer) | decided | Not now: few services, small asyncpg pools, gateway hot path avoids Postgres. Add PgBouncer when running many gateway replicas (needs asyncpg prepared-statement settings) |
 | 14 | Security baseline | decided | Least privilege everywhere: Postgres/Redis on an internal network with no host ports, passwords on both, limited app DB role, non-root containers, Caddy exposes only the needed paths |
+| 15 | Exact cache store | changed while building | Postgres (same `cache_entries` table, indexed hash), not Redis: Redis runs `noeviction` and holds rate limits and budgets, so filling it with answers could make those writes fail |
+| 16 | Numbers in cached questions | decided | Numbers and IDs must match exactly before two questions share an answer: measured, "What is 2+2?" vs "What is 2+3?" scores 0.94, above the 0.92 threshold |
+| 17 | Blocked topics by meaning | not now | Measured with bge-small: "crypto" vs "Should I buy bitcoin?" 0.65, unrelated questions ~0.45. Too close to block safely, so topics stay keyword-only |

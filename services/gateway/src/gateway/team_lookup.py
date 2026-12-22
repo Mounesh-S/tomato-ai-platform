@@ -7,7 +7,7 @@ import asyncpg
 import orjson
 
 from gateway.errors import GatewayError, invalid_request
-from tomato_common.api_keys import hash_api_key
+from tomato_common.api_keys import hash_api_key, key_from_authorization_header
 
 DEFAULT_ROUTE_NAME = "default"
 MAX_CACHED_KEYS = 50_000
@@ -31,6 +31,9 @@ class RoutePolicy:
     candidate_models: tuple[str, ...]
     timeout_s: float
     max_retries: int
+    cache_enabled: bool = False
+    cache_threshold: float = 1.0
+    cache_ttl_s: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,10 +75,10 @@ class TeamLookup:
         self._cache_generation = 0
 
     async def find_team_by_api_key(self, authorization_header: str | None) -> TeamContext:
-        scheme, _, plain_key = (authorization_header or "").partition(" ")
-        if scheme.lower() != "bearer" or not plain_key.strip():
+        plain_key = key_from_authorization_header(authorization_header)
+        if plain_key is None:
             raise unauthorized("Missing 'Authorization: Bearer <key>' header")
-        key_hash = hash_api_key(plain_key.strip())
+        key_hash = hash_api_key(plain_key)
         now = time.monotonic()
         cached_lookup = self._cached_lookups.get(key_hash)
         if cached_lookup is not None and cached_lookup.expires_at > now:
@@ -110,6 +113,9 @@ class TeamLookup:
                 candidate_models=tuple(route["candidates"]),
                 timeout_s=route["timeout_ms"] / 1000,
                 max_retries=route["max_retries"],
+                cache_enabled=route["cache_enabled"],
+                cache_threshold=route["cache_threshold"],
+                cache_ttl_s=route["cache_ttl_s"],
             )
             for route in orjson.loads(team_row["routes"])
         }

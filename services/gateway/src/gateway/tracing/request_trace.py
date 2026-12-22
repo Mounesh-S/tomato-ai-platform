@@ -35,6 +35,8 @@ class RequestTrace:
         self._cost_micro_inr = 0
         self._pii_redacted_count = 0
         self._json_repair_used = False
+        self._cache_result: str | None = None
+        self._cached_model_id: str | None = None
 
     def describe_request(self, requested_model: str, stream: bool, route: RoutePolicy) -> None:
         self._requested_model = requested_model
@@ -53,6 +55,10 @@ class RequestTrace:
 
     def mark_json_repair_used(self) -> None:
         self._json_repair_used = True
+
+    def record_cache_result(self, cache_result: str, cached_model_id: str | None = None) -> None:
+        self._cache_result = cache_result
+        self._cached_model_id = cached_model_id
 
     def finish(
         self,
@@ -74,7 +80,7 @@ class RequestTrace:
             strategy=self._route.strategy if self._route else None,
             requested_model=self._requested_model,
             provider=final_model.provider if final_model else None,
-            model_id=final_model.id if final_model else None,
+            model_id=final_model.id if final_model else self._cached_model_id,
             stream=self._stream,
             status=status,
             http_status=http_status,
@@ -103,6 +109,7 @@ class RequestTrace:
             gateway_overhead_ms=self._gateway_overhead_ms(),
             pii_redacted_count=self._pii_redacted_count,
             json_repair_used=self._json_repair_used,
+            cache_result=self._cache_result,
         )
 
     def _gateway_overhead_ms(self) -> float | None:

@@ -1,9 +1,12 @@
 import asyncio
+import time
 from dataclasses import dataclass
 
 from fastapi import Response
 from fastapi.responses import StreamingResponse
 
+from gateway.caching.cache_key import CacheKey, cache_key_for, is_cacheable
+from gateway.caching.response_cache import CacheLookup
 from gateway.chat_request import parse_chat_request
 from gateway.errors import GatewayError, json_response
 from gateway.gateway_state import GatewayState
@@ -30,10 +33,20 @@ STREAM_OUTCOME_TRACE_STATUS = {
     StreamOutcome.PROVIDER_ERROR: (TraceStatus.ERROR, 200),
     StreamOutcome.CLIENT_GONE: (TraceStatus.CANCELLED, CLIENT_CLOSED_REQUEST),
 }
+# Sent as X-Tomato-Cache: bypass, e.g. by the eval runner, which must measure real model answers.
+CACHE_BYPASS = "bypass"
 REPAIR_INSTRUCTION = (
     "Your previous reply did not match the required JSON format. Problems: {errors}. "
     "Reply again with only the corrected JSON."
 )
+
+
+@dataclass(frozen=True, slots=True)
+class TomatoOptions:
+    # The gateway's own request headers.
+    route_name: str | None = None
+    chaos: str | None = None
+    cache: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +59,7 @@ class PreparedChat:
     answer_check: AnswerCheck | None
     stream_to_client: bool
     client_wants_usage: bool
+    cache_key: CacheKey | None
 
 
 class ChatCompletionFlow:
@@ -55,15 +69,26 @@ class ChatCompletionFlow:
         self._team = team
         self._trace = trace
 
-    async def run(self, raw_body: bytes, route_name: str | None, chaos_header: str | None) -> Response:
-        prepared = await self._prepare(raw_body, route_name, chaos_header)
+    async def run(self, raw_body: bytes, options: TomatoOptions) -> Response:
+        prepared = await self._prepare(raw_body, options)
         accounting = self._gateway.usage_accounting
+        # Limits come before the cache, so a team over its budget is refused even for a saved answer.
         reservation = await accounting.reserve(
             self._trace.request_id, self._team, prepared.chat_body, prepared.planned_models
         )
+        cache_lookup = None
         try:
+            if prepared.cache_key is not None:
+                cache_lookup = await self._gateway.response_cache.lookup(self._team.team_id, prepared.cache_key)
+                cached_answer = cache_lookup.answer
+                self._trace.record_cache_result(
+                    cache_lookup.result, cached_answer.get("model") if cached_answer else None
+                )
+                if cached_answer is not None:
+                    accounting.release(reservation)
+                    return self._cached_response(prepared, cached_answer, cache_lookup, reservation)
             if prepared.stream_to_client and prepared.answer_check is None:
-                return await self._stream_answer(prepared, reservation)
+                return await self._stream_answer(prepared, reservation, cache_lookup)
             completion, errors = await self._checked_answer(prepared, reservation)
         except BaseException:
             # Settling twice is harmless: the reservation is gone after the first time.
@@ -76,21 +101,28 @@ class ChatCompletionFlow:
                 "json_schema_validation_failed",
                 "The answer did not match the requested format, even after one repair try: " + "; ".join(errors),
             )
+        self._save_to_cache(prepared, cache_lookup, completion)
         self._gateway.trace_publisher.publish(self._trace.finish(TraceStatus.OK, 200))
-        headers = tomato_headers(self._trace.request_id, self._trace.execution_report, reservation)
-        if prepared.stream_to_client:
-            # A checked stream had to wait for the whole answer, so it is replayed as one stream now.
-            replayed_chunks = completion_as_chunks(completion, prepared.client_wants_usage)
-            return StreamingResponse(
-                replay_as_sse(replayed_chunks),
-                media_type="text/event-stream",
-                headers={**headers, "Cache-Control": "no-cache"},
-            )
-        return json_response(completion, headers=headers)
+        headers = tomato_headers(self._trace.request_id, self._trace.execution_report, reservation, cache_lookup)
+        return answer_response(completion, prepared, headers)
 
-    async def _prepare(self, raw_body: bytes, route_name: str | None, chaos_header: str | None) -> PreparedChat:
+    def _cached_response(
+        self, prepared: PreparedChat, cached_answer: ChatBody, cache_lookup: CacheLookup, reservation: Reservation
+    ) -> Response:
+        self._trace.mark_response_started()
+        self._gateway.trace_publisher.publish(self._trace.finish(TraceStatus.OK, 200))
+        answer = {**cached_answer, "id": f"chatcmpl-{self._trace.request_id}", "created": int(time.time())}
+        headers = tomato_headers(self._trace.request_id, self._trace.execution_report, reservation, cache_lookup)
+        return answer_response(answer, prepared, headers)
+
+    def _save_to_cache(self, prepared: PreparedChat, cache_lookup: CacheLookup | None, answer: ChatBody) -> None:
+        if prepared.cache_key is None or cache_lookup is None:
+            return
+        self._gateway.response_cache.save_in_background(self._team.team_id, prepared.cache_key, cache_lookup, answer)
+
+    async def _prepare(self, raw_body: bytes, options: TomatoOptions) -> PreparedChat:
         chat_request = parse_chat_request(raw_body)
-        route = self._team.route_named(route_name)
+        route = self._team.route_named(options.route_name)
         self._trace.describe_request(chat_request.model, chat_request.stream, route)
         reject_blocked_topics(self._team.blocked_topics, chat_request.messages)
         chat_body = chat_request.model_dump(exclude_unset=True)
@@ -106,15 +138,25 @@ class ChatCompletionFlow:
             chat_body.pop("stream", None)
             chat_body.pop("stream_options", None)
         gateway = self._gateway
+        chaos_providers = parse_chaos_header(options.chaos) if gateway.chaos_header_enabled else frozenset()
+        # Personal data and chaos tests are never cached: one must not be stored, the other must reach providers.
+        use_cache = (
+            route.cache_enabled
+            and options.cache != CACHE_BYPASS
+            and redaction.redacted_count == 0
+            and not chaos_providers
+            and is_cacheable(chat_body, gateway.cache_max_temperature)
+        )
         return PreparedChat(
             chat_body=chat_body,
             route=route,
             planned_models=gateway.route_planner.plan_models(chat_request.model, route, stream=streams_from_provider),
-            chaos_providers=parse_chaos_header(chaos_header) if gateway.chaos_header_enabled else frozenset(),
+            chaos_providers=chaos_providers,
             redaction=redaction,
             answer_check=answer_check,
             stream_to_client=chat_request.stream,
             client_wants_usage=bool((chat_request.stream_options or {}).get("include_usage")),
+            cache_key=cache_key_for(chat_body, route, chat_request.model) if use_cache else None,
         )
 
     async def _checked_answer(self, prepared: PreparedChat, reservation: Reservation) -> tuple[ChatBody, list[str]]:
@@ -154,7 +196,9 @@ class ChatCompletionFlow:
         prepared.redaction.restore_completion(completion)
         return completion
 
-    async def _stream_answer(self, prepared: PreparedChat, reservation: Reservation) -> Response:
+    async def _stream_answer(
+        self, prepared: PreparedChat, reservation: Reservation, cache_lookup: CacheLookup | None
+    ) -> Response:
         # The first chunk arrives before headers are sent, so an early failure is still a normal HTTP error.
         report = self._trace.execution_report
         first_chunk, chunk_stream = await self._gateway.fallback_executor.start_stream(
@@ -168,6 +212,8 @@ class ChatCompletionFlow:
                 stream_summary.provider_usage, prepared.chat_body, stream_summary.answer_characters
             )
             trace.add_usage(token_usage, accounting.settle(reservation, report.answering_model, token_usage))
+            if stream_summary.outcome is StreamOutcome.COMPLETED and stream_summary.answer_text:
+                self._save_to_cache(prepared, cache_lookup, streamed_answer(stream_summary, report, first_chunk))
             trace_status, http_status = STREAM_OUTCOME_TRACE_STATUS[stream_summary.outcome]
             error_type = None if trace_status is TraceStatus.OK else stream_summary.outcome.value
             publish_trace.publish(trace.finish(trace_status, http_status, error_type, stream_summary.error_message))
@@ -181,13 +227,49 @@ class ChatCompletionFlow:
                 prepared.redaction.stream_restorer(),
             ),
             media_type="text/event-stream",
-            headers={**tomato_headers(trace.request_id, report, reservation), "Cache-Control": "no-cache"},
+            headers={
+                **tomato_headers(trace.request_id, report, reservation, cache_lookup),
+                "Cache-Control": "no-cache",
+            },
         )
 
 
-def tomato_headers(request_id: str, report: ExecutionReport, reservation: Reservation) -> dict[str, str]:
-    final_model = report.final_model
+def answer_response(answer: ChatBody, prepared: PreparedChat, headers: dict[str, str]) -> Response:
+    if prepared.stream_to_client:
+        # The answer is already whole (checked, or from the cache), so it is replayed as one stream.
+        replayed_chunks = completion_as_chunks(answer, prepared.client_wants_usage)
+        return StreamingResponse(
+            replay_as_sse(replayed_chunks),
+            media_type="text/event-stream",
+            headers={**headers, "Cache-Control": "no-cache"},
+        )
+    return json_response(answer, headers=headers)
+
+
+def streamed_answer(stream_summary: StreamSummary, report: ExecutionReport, first_chunk: ChatBody) -> ChatBody:
     return {
+        "id": first_chunk.get("id"),
+        "object": "chat.completion",
+        "created": first_chunk.get("created"),
+        "model": report.answering_model.id,
+        "choices": [
+            {
+                "index": 0,
+                "message": {"role": "assistant", "content": stream_summary.answer_text},
+                "finish_reason": stream_summary.finish_reason,
+            }
+        ],
+        "usage": stream_summary.provider_usage,
+    }
+
+
+def tomato_headers(
+    request_id: str, report: ExecutionReport, reservation: Reservation, cache_lookup: CacheLookup | None
+) -> dict[str, str]:
+    final_model = report.final_model
+    cache_headers = {"X-Tomato-Cache": cache_lookup.result.value} if cache_lookup else {}
+    return {
+        **cache_headers,
         "X-Tomato-Request-Id": request_id,
         "X-Tomato-Provider": final_model.provider if final_model else "",
         "X-Tomato-Model": final_model.id if final_model else "",

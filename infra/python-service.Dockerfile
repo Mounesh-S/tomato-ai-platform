@@ -20,6 +20,13 @@ COPY config config
 RUN --mount=from=uv,source=/uv,target=/bin/uv \
     uv sync --frozen --no-dev --package ${PACKAGE}
 
+# The gateway's embedding model is baked in, so containers start offline and fast.
+ARG EMBEDDING_MODEL=""
+RUN if [ -n "$EMBEDDING_MODEL" ]; then \
+      /app/.venv/bin/python -c "import sys; from fastembed import TextEmbedding; TextEmbedding(sys.argv[1], cache_dir='/app/models')" "$EMBEDDING_MODEL" \
+      && chmod -R a+rX /app/models; \
+    fi
+
 RUN useradd --system --no-create-home app
 USER app
 ENV PATH=/app/.venv/bin:$PATH

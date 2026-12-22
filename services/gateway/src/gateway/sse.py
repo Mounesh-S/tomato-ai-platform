@@ -23,6 +23,9 @@ class StreamSummary:
     provider_usage: object
     answer_characters: int
     error_message: str | None = None
+    # The first choice's full text and finish reason, so a finished stream can be saved to the cache.
+    answer_text: str = ""
+    finish_reason: str | None = None
 
 
 # Called once when a stream ends, however it ends.
@@ -39,6 +42,17 @@ def encode_sse_event(payload: dict[str, Any]) -> bytes:
     return b"data: " + orjson.dumps(payload) + b"\n\n"
 
 
+def collect_first_choice(chunk: ChatBody, answer_parts: list[str]) -> str | None:
+    for choice in chunk.get("choices") or []:
+        if (choice.get("index") or 0) == 0:
+            content = (choice.get("delta") or {}).get("content")
+            if isinstance(content, str):
+                answer_parts.append(content)
+            finish_reason: str | None = choice.get("finish_reason")
+            return finish_reason
+    return None
+
+
 def is_usage_only(chunk: ChatBody) -> bool:
     return not chunk.get("choices") and bool(chunk.get("usage"))
 
@@ -52,14 +66,18 @@ async def relay_as_sse(
 ) -> AsyncIterator[bytes]:
     provider_usage: object = first_chunk.get("usage")
     answer_characters = 0
+    answer_parts: list[str] = []
+    finish_reason: str | None = None
     outcome, error_message = StreamOutcome.CLIENT_GONE, None
     try:
         chunk = chunk_rewriter.rewrite(first_chunk) if chunk_rewriter else first_chunk
         yield encode_sse_event(chunk)
         answer_characters += answer_characters_in_chunk(chunk)
+        finish_reason = collect_first_choice(chunk, answer_parts) or finish_reason
         async for provider_chunk in remaining_chunks:
             chunk = chunk_rewriter.rewrite(provider_chunk) if chunk_rewriter else provider_chunk
             answer_characters += answer_characters_in_chunk(chunk)
+            finish_reason = collect_first_choice(chunk, answer_parts) or finish_reason
             provider_usage = chunk.get("usage") or provider_usage
             # We always ask providers for usage; pass it on only if the client asked too.
             if is_usage_only(chunk) and not client_wants_usage:
@@ -77,7 +95,11 @@ async def relay_as_sse(
         yield SSE_DONE
     finally:
         await remaining_chunks.aclose()
-        on_stream_end(StreamSummary(outcome, provider_usage, answer_characters, error_message))
+        on_stream_end(
+            StreamSummary(
+                outcome, provider_usage, answer_characters, error_message, "".join(answer_parts), finish_reason
+            )
+        )
 
 
 def completion_as_chunks(completion: ChatBody, client_wants_usage: bool) -> list[ChatBody]:

@@ -122,12 +122,12 @@ Speed tricks: uvicorn + uvloop, several workers, `orjson`, one shared `httpx` cl
 - Clear 429, OpenAI-style: `{"error":{"type":"rate_limit_exceeded"|"budget_exceeded","message":"Team 'support' used ₹500.00 of ₹500.00 this month"}}` + `Retry-After` + `X-RateLimit-*`.
 
 ### M4 — Semantic cache
-- **Exact cache first** (Redis, hash of the full request) → **semantic cache second** (pgvector).
+- **Exact cache first** (Postgres, hash of the full request; not Redis, see decision 15) → **semantic cache second** (pgvector). Numbers and IDs in the question must match exactly (decision 16).
 - Table `cache_entries`: team_id, scope (route + model/policy + prompt version + params + schema hash), embedding vector(384), response, expires_at. Plain index on `(team_id, scope)` + exact vector scan per team (fast with few teams; HNSW only if needed).
 - Hit if similarity ≥ **threshold** (per route, default 0.92). **TTL** per route (default 1 h). Teams never share entries.
-- Not cached: requests with tools, high temperature, or **any PII found**.
+- Not cached: requests with tools, temperature above 0.7, `n` > 1, the chaos header, `X-Tomato-Cache: bypass`, or **any PII found**. Budget and RPM checks run before the cache.
 - Stream + cache hit → replay the cached answer as a stream.
-- **Hit-rate metric**: trace field + `GET /api/metrics/cache` + dashboard tile.
+- **Hit-rate metric**: trace field `cache_result` + `GET /api/metrics/cache` (team key, own team only) + dashboard tile. Response header `X-Tomato-Cache: exact_hit | semantic_hit | miss`.
 
 ### M5 — Guardrails
 - **PII redaction** on every outgoing path: user/system messages, tool arguments, tool results, error messages, eval data, logs.

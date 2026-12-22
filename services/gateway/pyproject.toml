@@ -8,6 +8,7 @@ dependencies = [
     "orjson>=3.10",
     "httpx>=0.28",
     "jsonschema>=4.23",
+    "fastembed>=0.5",
 ]
 
 [build-system]
