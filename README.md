@@ -24,6 +24,13 @@ curl localhost:8080/healthz       # gateway
 curl localhost:8080/api/health    # control plane
 ```
 
+## Tests
+
+```bash
+uv run pytest tests/unit          # fast, no services needed
+uv run pytest tests/contract      # the judges' contract, against the running stack
+```
+
 ## AI usage log
 
 | Date | Tool | Used for |

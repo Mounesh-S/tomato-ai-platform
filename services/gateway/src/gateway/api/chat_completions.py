@@ -5,9 +5,10 @@ from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from gateway.errors import GatewayError, invalid_request, json_response
+from gateway.errors import invalid_request, json_response
 from gateway.gateway_state import GatewayState, get_gateway_state
-from gateway.providers.base import ProviderError
+from gateway.routing.chaos import parse_chaos_header
+from gateway.routing.fallback_executor import ExecutionReport
 from gateway.sse import relay_as_sse
 
 router = APIRouter()
@@ -38,42 +39,38 @@ async def create_chat_completion(
     gateway: Annotated[GatewayState, Depends(get_gateway_state)],
     authorization: Annotated[str | None, Header()] = None,
     x_tomato_route: Annotated[str | None, Header()] = None,
+    x_tomato_chaos: Annotated[str | None, Header()] = None,
 ) -> Response:
     team = await gateway.team_lookup.find_team_by_api_key(authorization)
     chat_request = parse_chat_request(await request.body())
     route = team.route_named(x_tomato_route)
-    model = gateway.model_selector.choose_model(chat_request.model, route)
-    adapter = gateway.provider_adapters[model.provider]
+    planned_models = gateway.route_planner.plan_models(chat_request.model, route, stream=chat_request.stream)
+    chaos_providers = parse_chaos_header(x_tomato_chaos) if gateway.chaos_header_enabled else frozenset()
     chat_body = chat_request.model_dump(exclude_unset=True)
-    response_headers = {
-        "X-Tomato-Request-Id": uuid.uuid4().hex,
-        "X-Tomato-Provider": model.provider,
-        "X-Tomato-Model": model.id,
-    }
+    request_id = uuid.uuid4().hex
 
     if not chat_request.stream:
-        try:
-            completion = await adapter.complete(chat_body, model, route.timeout_s)
-        except ProviderError as error:
-            raise provider_failed(error) from error
-        return json_response(completion, headers=response_headers)
+        completion, report = await gateway.fallback_executor.complete(chat_body, planned_models, route, chaos_providers)
+        return json_response(completion, headers=tomato_headers(request_id, report))
 
-    chunk_stream = adapter.stream(chat_body, model, route.timeout_s)
-    # Wait for the first chunk before sending headers, so an early failure is still a normal HTTP error.
-    try:
-        first_chunk = await anext(chunk_stream)
-    except ProviderError as error:
-        await chunk_stream.aclose()
-        raise provider_failed(error) from error
-    except StopAsyncIteration as error:
-        raise GatewayError(502, "provider_error", f"{model.provider}: empty stream") from error
-    client_wants_usage = bool((chat_body.get("stream_options") or {}).get("include_usage"))
+    # The first chunk arrives before headers are sent, so an early failure is still a normal HTTP error.
+    (first_chunk, chunk_stream), report = await gateway.fallback_executor.start_stream(
+        chat_body, planned_models, route, chaos_providers
+    )
+    client_wants_usage = bool((chat_request.stream_options or {}).get("include_usage"))
     return StreamingResponse(
         relay_as_sse(first_chunk, chunk_stream, client_wants_usage),
         media_type="text/event-stream",
-        headers={**response_headers, "Cache-Control": "no-cache"},
+        headers={**tomato_headers(request_id, report), "Cache-Control": "no-cache"},
     )
 
 
-def provider_failed(error: ProviderError) -> GatewayError:
-    return GatewayError(502, "provider_error", f"{error.provider_name}: {error}")
+def tomato_headers(request_id: str, report: ExecutionReport) -> dict[str, str]:
+    final_model = report.final_model
+    return {
+        "X-Tomato-Request-Id": request_id,
+        "X-Tomato-Provider": final_model.provider if final_model else "",
+        "X-Tomato-Model": final_model.id if final_model else "",
+        "X-Tomato-Fallback": str(report.used_fallback).lower(),
+        "X-Tomato-Attempts": str(len(report.attempts)),
+    }

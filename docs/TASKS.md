@@ -20,12 +20,26 @@ One task at a time. For each task:
 | 8 | Key check with in-memory cache | auth on the hot path | Check API keys with an in-memory cache | done |
 | 9 | Streaming (SSE) | how token streaming works | Support streaming responses | done |
 | 10 | Real providers (OpenAI, Groq) | talking to provider APIs | Add OpenAI-compatible provider adapter | done |
-| 11 | Routing: cheapest / fastest / best quality | ranking models | Route requests by team policy | todo |
-| 12 | Fallback with retries and backoff | handling 429, 5xx, timeouts | Fall back to other providers on errors | todo |
-| 13 | Circuit breaker | stop calling a dead provider | Add circuit breaker shared through redis | todo |
-| 14 | Chaos header | how the judges' tests fake an outage | Support the X-Tomato-Chaos header | todo |
-| 15 | Tests + GitHub check | proving it works | Add tests and CI | todo |
+| 11 | Routing: cheapest / fastest / best quality | ranking models | Route requests by team policy | done |
+| 12 | Fallback with retries and backoff | handling 429, 5xx, timeouts | Fall back to other providers on errors | done |
+| 13 | Circuit breaker | stop calling a dead provider | Add circuit breaker shared through redis | done |
+| 14 | Chaos header | how the judges' tests fake an outage | Support the X-Tomato-Chaos header | done |
+| 15 | Tests + GitHub check | proving it works | Add tests and CI | done |
 
-Next after these: budgets and rate limits, guardrails, traces, cache, prompt registry, evals, refund agent, admin UI (see PLAN.md).
+| 16 | Live on Azure: VM, Caddy HTTPS, incognito check | deploying safely | Deploy to Azure | todo |
+| 17 | Budgets (tokens + ₹) and RPM per key, clear 429s, usage ledger (M3) | atomic limits in Redis | Add budgets and rate limits | todo |
+| 18 | Traces: queue → Redis Streams → trace worker → Postgres (M7) | async pipelines | Add async trace pipeline | todo |
+| 19 | Guardrails: PII redaction + restore, blocked topics, JSON schema repair (M5) | safe LLM input/output | Add guardrails | todo |
+| 20 | Cache: exact (Redis) + semantic (pgvector), hit rate (M4) | embeddings, similarity | Add exact and semantic cache | todo |
+| 21 | Prompt registry: versions, labels, promote without deploy (M6) | config without deploys | Add prompt registry | todo |
+| 22 | Eval runner: datasets, v1 vs v2 × 2 models, report (M6) | measuring LLM quality | Add eval runner | todo |
+| 23 | Refund agent with tools on a mock orders DB (M8) | agents and tools | Add refund agent | todo |
+| 24 | Admin APIs + dashboard numbers: p50/p95, errors, spend (M7, G1) | reporting queries | Add admin and dashboard APIs | todo |
+| 25 | Admin UI: 5 pages (G1) | React + Vite | Add admin UI | todo |
+| 26 | Load test: 50 streams, overhead p95 < 50 ms (G2) | measuring speed | Add load test and results | todo |
+| 27 | Bonus if time: Hindi PII, A/B routing, MCP server | extras | per bonus | todo |
+| 28 | README, ARCHITECTURE.md, AI usage log, submit | explaining the system | Write final docs | todo |
+
+Target days: 11–16 Tue 22, 17–19 Wed 23, 20–22 Thu 24, 23–25 Fri 25, 26–27 Sat 26, 28 Sun 27.
 
 The earlier version of all this code is kept in the git branch `backup/latest-snapshot`.

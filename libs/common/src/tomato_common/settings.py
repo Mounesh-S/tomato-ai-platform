@@ -38,6 +38,15 @@ class Settings(BaseSettings):
     config_poll_interval_s: float = 2.0
     provider_connect_timeout_s: float = 5.0
     provider_max_connections: int = 200
+    request_deadline_s: float = 90.0
+    stream_first_chunk_timeout_s: float = 10.0
+    # X-Tomato-Chaos only affects the request that carries it; turn off outside test deployments.
+    chaos_header_enabled: bool = Field(default=True, validation_alias="TOMATO_ALLOW_CHAOS")
+
+    breaker_window_s: int = 30
+    breaker_min_requests: int = 5
+    breaker_failure_ratio: float = 0.5
+    breaker_open_s: float = 30.0
 
     default_rpm: int = 600
     default_route_strategy: str = "cheapest"

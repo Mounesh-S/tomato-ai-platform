@@ -1,10 +1,23 @@
 from collections.abc import AsyncGenerator
+from enum import StrEnum
 from typing import Any, Protocol
 
 from tomato_common.provider_catalog import ModelConfig
 
 ChatBody = dict[str, Any]
 ChunkStream = AsyncGenerator[ChatBody, None]
+
+
+class FailureScope(StrEnum):
+    CLIENT = "client"  # the request itself is wrong: every provider would reject it
+    MODEL = "model"  # only this model is unavailable (unknown, rate limited): try another model
+    PROVIDER = "provider"  # the whole provider is unusable right now: skip all its models
+
+
+CLIENT_ERROR_STATUSES = frozenset({400, 413, 422})
+MODEL_ERROR_STATUSES = frozenset({404, 429})
+# One more try on the same model may succeed after these.
+TRANSIENT_STATUSES = frozenset({408, 409, 425, 500, 502, 503, 504, 529})
 
 
 class ProviderError(Exception):
@@ -20,6 +33,18 @@ class ProviderError(Exception):
         self.provider_name = provider_name
         self.status_code = status_code
         self.retry_after_s = retry_after_s
+
+    @property
+    def scope(self) -> FailureScope:
+        if self.status_code in CLIENT_ERROR_STATUSES:
+            return FailureScope.CLIENT
+        if self.status_code in MODEL_ERROR_STATUSES:
+            return FailureScope.MODEL
+        return FailureScope.PROVIDER
+
+    @property
+    def is_transient(self) -> bool:
+        return self.status_code is None or self.status_code in TRANSIENT_STATUSES
 
 
 class ProviderAdapter(Protocol):

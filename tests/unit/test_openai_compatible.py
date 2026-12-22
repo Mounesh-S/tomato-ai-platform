@@ -1,0 +1,69 @@
+import httpx
+import orjson
+import pytest
+
+from gateway.providers.base import ProviderError
+from gateway.providers.openai_compatible import OpenAICompatibleProvider
+from tests.unit.helpers import make_model
+from tomato_common.provider_catalog import ProviderConfig, ProviderKind
+
+MODEL = make_model("our-name", "fake")
+STREAM_BODY = (
+    b'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"id":"c1","function":{"name":"f","arguments":""}}]}}]}\n\n'
+    b'data:{"choices":[],"x_groq":{"usage":{"total_tokens":7}}}\n\n'
+    b"data: [DONE]\n\n"
+)
+
+
+def provider_answering(
+    handler: httpx.MockTransport, unsupported_params: tuple[str, ...] = ()
+) -> OpenAICompatibleProvider:
+    config = ProviderConfig(
+        name="fake",
+        kind=ProviderKind.OPENAI_COMPATIBLE,
+        base_url="http://fake/v1",
+        unsupported_params=unsupported_params,
+    )
+    return OpenAICompatibleProvider(config, connect_timeout_s=1, max_connections=1, transport=handler)
+
+
+async def test_complete_sends_upstream_model_and_drops_unsupported_params() -> None:
+    sent_bodies: list[dict[str, object]] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent_bodies.append(orjson.loads(request.content))
+        return httpx.Response(200, json={"model": "their-name", "choices": []})
+
+    provider = provider_answering(httpx.MockTransport(answer), unsupported_params=("logit_bias",))
+    completion = await provider.complete({"messages": [], "logit_bias": {}}, MODEL, 5)
+    assert completion["model"] == "our-name"
+    assert "logit_bias" not in sent_bodies[0]
+    assert sent_bodies[0]["stream"] is False
+
+
+async def test_stream_fills_tool_call_index_and_groq_usage() -> None:
+    provider = provider_answering(httpx.MockTransport(lambda request: httpx.Response(200, content=STREAM_BODY)))
+    chunks = [chunk async for chunk in provider.stream({"messages": []}, MODEL, 5)]
+    assert chunks[0]["choices"][0]["delta"]["tool_calls"][0]["index"] == 0
+    assert chunks[1]["usage"] == {"total_tokens": 7}
+
+
+@pytest.mark.parametrize(("status_code", "retry_after"), [(429, "3"), (503, None), (401, None)])
+async def test_error_reply_becomes_provider_error(status_code: int, retry_after: str | None) -> None:
+    headers = {"retry-after": retry_after} if retry_after else {}
+    reply = httpx.Response(status_code, json={"error": {"message": "nope"}}, headers=headers)
+    provider = provider_answering(httpx.MockTransport(lambda request: reply))
+    with pytest.raises(ProviderError) as raised:
+        await provider.complete({"messages": []}, MODEL, 5)
+    assert raised.value.status_code == status_code
+    assert str(raised.value) == "nope"
+    assert raised.value.retry_after_s == (float(retry_after) if retry_after else None)
+
+
+async def test_network_failure_becomes_provider_error_without_status() -> None:
+    def fail(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused")
+
+    with pytest.raises(ProviderError) as raised:
+        await provider_answering(httpx.MockTransport(fail)).complete({"messages": []}, MODEL, 5)
+    assert raised.value.status_code is None

@@ -5,9 +5,12 @@ from dataclasses import dataclass
 from fastapi import FastAPI, Request
 
 from gateway.config_watcher import ConfigVersionWatcher
-from gateway.model_selection import ModelSelector
 from gateway.providers.base import ProviderAdapter
 from gateway.providers.registry import build_provider_adapters
+from gateway.routing.circuit_breaker import BreakerSettings, CircuitBreaker
+from gateway.routing.fallback_executor import FallbackExecutor
+from gateway.routing.latency import LatencyTracker
+from gateway.routing.route_planner import RoutePlanner
 from gateway.team_lookup import TeamLookup
 from tomato_common.connections import Connections
 from tomato_common.provider_catalog import ProviderCatalog, get_provider_catalog
@@ -18,8 +21,10 @@ from tomato_common.settings import get_settings
 class GatewayState:
     provider_catalog: ProviderCatalog
     team_lookup: TeamLookup
-    model_selector: ModelSelector
+    route_planner: RoutePlanner
+    fallback_executor: FallbackExecutor
     provider_adapters: dict[str, ProviderAdapter]
+    chaos_header_enabled: bool
 
 
 @asynccontextmanager
@@ -27,20 +32,41 @@ async def set_up_gateway(app: FastAPI, connections: Connections) -> AsyncIterato
     settings = get_settings()
     provider_catalog = get_provider_catalog()
     provider_adapters = build_provider_adapters(provider_catalog, settings)
+    latency_tracker = LatencyTracker()
     team_lookup = TeamLookup(connections.postgres_pool, settings.default_rpm, settings.key_cache_ttl_s)
     config_watcher = ConfigVersionWatcher(
         connections.postgres_pool, settings.config_poll_interval_s, on_change=team_lookup.forget_all
     )
+    circuit_breaker = CircuitBreaker(
+        connections.redis_client,
+        [model.id for model in provider_catalog.enabled_models()],
+        BreakerSettings(
+            window_s=settings.breaker_window_s,
+            min_requests=settings.breaker_min_requests,
+            failure_ratio=settings.breaker_failure_ratio,
+            open_s=settings.breaker_open_s,
+        ),
+    )
     app.state.gateway = GatewayState(
         provider_catalog=provider_catalog,
         team_lookup=team_lookup,
-        model_selector=ModelSelector(provider_catalog),
+        route_planner=RoutePlanner(provider_catalog.enabled_models(), latency_tracker),
+        fallback_executor=FallbackExecutor(
+            provider_adapters,
+            circuit_breaker,
+            latency_tracker,
+            settings.request_deadline_s,
+            settings.stream_first_chunk_timeout_s,
+        ),
         provider_adapters=provider_adapters,
+        chaos_header_enabled=settings.chaos_header_enabled,
     )
     try:
         await config_watcher.start()
+        await circuit_breaker.start()
         yield
     finally:
+        await circuit_breaker.stop()
         await config_watcher.stop()
         for adapter in provider_adapters.values():
             await adapter.close()

@@ -47,7 +47,13 @@ def fill_in_provider_gaps(reply: ChatBody, model: ModelConfig) -> ChatBody:
 
 class OpenAICompatibleProvider:
     # Any provider that speaks OpenAI's chat format (OpenAI, Groq, Gemini) = one config entry.
-    def __init__(self, config: ProviderConfig, connect_timeout_s: float, max_connections: int) -> None:
+    def __init__(
+        self,
+        config: ProviderConfig,
+        connect_timeout_s: float,
+        max_connections: int,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
         self.name = config.name
         self._unsupported_params = frozenset(config.unsupported_params)
         self._connect_timeout_s = connect_timeout_s
@@ -55,6 +61,7 @@ class OpenAICompatibleProvider:
             base_url=config.base_url.rstrip("/") + "/",
             headers={"Authorization": f"Bearer {config.api_key}"},
             limits=httpx.Limits(max_connections=max_connections, max_keepalive_connections=max_connections),
+            transport=transport,
         )
 
     async def complete(self, chat_body: ChatBody, model: ModelConfig, timeout_s: float) -> ChatBody:
