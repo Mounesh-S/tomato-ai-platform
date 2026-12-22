@@ -104,7 +104,9 @@ class ChatCompletionFlow:
                 "json_schema_validation_failed",
                 "The answer did not match the requested format, even after one repair try: " + "; ".join(errors),
             )
-        self._save_to_cache(prepared, cache_lookup, completion)
+        if prepared.cache_key is not None and cache_lookup is not None:
+            # Saved before replying, so a repeat sent the moment this answer arrives finds it.
+            await self._gateway.response_cache.save(self._team.team_id, prepared.cache_key, cache_lookup, completion)
         self._gateway.trace_publisher.publish(self._trace.finish(TraceStatus.OK, 200))
         headers = answer_headers(self._trace, reservation, cache_lookup)
         return answer_response(completion, prepared, headers)
@@ -117,11 +119,6 @@ class ChatCompletionFlow:
         answer = {**cached_answer, "id": f"chatcmpl-{self._trace.request_id}", "created": int(time.time())}
         headers = answer_headers(self._trace, reservation, cache_lookup)
         return answer_response(answer, prepared, headers)
-
-    def _save_to_cache(self, prepared: PreparedChat, cache_lookup: CacheLookup | None, answer: ChatBody) -> None:
-        if prepared.cache_key is None or cache_lookup is None:
-            return
-        self._gateway.response_cache.save_in_background(self._team.team_id, prepared.cache_key, cache_lookup, answer)
 
     async def _prepare(self, raw_body: bytes, options: TomatoOptions) -> PreparedChat:
         chat_request = parse_chat_request(raw_body)
@@ -226,13 +223,23 @@ class ChatCompletionFlow:
         self._trace.mark_response_started()
         accounting, trace, publish_trace = self._gateway.usage_accounting, self._trace, self._gateway.trace_publisher
 
+        def save_streamed_answer(stream_summary: StreamSummary, first_chunk: ChatBody) -> None:
+            # A stream ends inside the response, so its answer is saved in the background.
+            if prepared.cache_key is not None and cache_lookup is not None:
+                self._gateway.response_cache.save_in_background(
+                    self._team.team_id,
+                    prepared.cache_key,
+                    cache_lookup,
+                    streamed_answer(stream_summary, report, first_chunk),
+                )
+
         def finish_stream(stream_summary: StreamSummary) -> None:
             token_usage = usage_or_estimate(
                 stream_summary.provider_usage, prepared.chat_body, stream_summary.answer_characters
             )
             trace.add_usage(token_usage, accounting.settle(reservation, report.answering_model, token_usage))
             if stream_summary.outcome is StreamOutcome.COMPLETED and stream_summary.answer_text:
-                self._save_to_cache(prepared, cache_lookup, streamed_answer(stream_summary, report, first_chunk))
+                save_streamed_answer(stream_summary, first_chunk)
             trace_status, http_status = STREAM_OUTCOME_TRACE_STATUS[stream_summary.outcome]
             error_type = None if trace_status is TraceStatus.OK else stream_summary.outcome.value
             publish_trace.publish(trace.finish(trace_status, http_status, error_type, stream_summary.error_message))

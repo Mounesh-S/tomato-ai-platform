@@ -92,11 +92,11 @@ class ResponseCache:
     def save_in_background(
         self, team_id: uuid.UUID, cache_key: CacheKey, cache_lookup: CacheLookup, answer: ChatBody
     ) -> None:
-        save_task = asyncio.create_task(self._save(team_id, cache_key, cache_lookup, answer))
+        save_task = asyncio.create_task(self.save(team_id, cache_key, cache_lookup, answer))
         self._pending_saves.add(save_task)
         save_task.add_done_callback(self._pending_saves.discard)
 
-    async def _save(self, team_id: uuid.UUID, cache_key: CacheKey, cache_lookup: CacheLookup, answer: ChatBody) -> None:
+    async def save(self, team_id: uuid.UUID, cache_key: CacheKey, cache_lookup: CacheLookup, answer: ChatBody) -> None:
         embedding = cache_lookup.question_embedding
         try:
             await self._postgres_pool.execute(

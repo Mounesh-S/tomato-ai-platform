@@ -87,7 +87,10 @@ class NewPromptVersion(BaseModel):
     @field_validator("model")
     @classmethod
     def model_is_known(cls, model: str | None) -> str | None:
-        if model is not None and model not in get_provider_catalog().models:
+        # "auto" (or no model) means the route's policy picks the model.
+        if model in (None, "auto"):
+            return None
+        if model not in get_provider_catalog().models:
             raise ValueError(f"unknown model '{model}'")
         return model
 

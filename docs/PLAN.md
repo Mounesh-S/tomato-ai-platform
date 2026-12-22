@@ -126,7 +126,8 @@ Speed tricks: uvicorn + uvloop, several workers, `orjson`, one shared `httpx` cl
 - Table `cache_entries`: team_id, scope (route + model/policy + prompt version + params + schema hash), embedding vector(384), response, expires_at. Plain index on `(team_id, scope)` + exact vector scan per team (fast with few teams; HNSW only if needed).
 - Hit if similarity ≥ **threshold** (per route, default 0.92). **TTL** per route (default 1 h). Teams never share entries.
 - Not cached: requests with tools, temperature above 0.7, `n` > 1, the chaos header, `X-Tomato-Cache: bypass`, or **any PII found**. Budget and RPM checks run before the cache.
-- Stream + cache hit → replay the cached answer as a stream.
+- Stream + cache hit → replay the cached answer as a stream. A whole answer is saved before the reply goes out, so an instant repeat hits; a streamed answer is saved just after the stream ends.
+- Known limit: a small embedding model can score a sentence and its negation ("refund it" / "do not refund it") as close; the 0.92 threshold and the number guard reduce but don't remove this.
 - **Hit-rate metric**: trace field `cache_result` + `GET /api/metrics/cache` (team key, own team only) + dashboard tile. Response header `X-Tomato-Cache: exact_hit | semantic_hit | miss`.
 
 ### M5 — Guardrails
