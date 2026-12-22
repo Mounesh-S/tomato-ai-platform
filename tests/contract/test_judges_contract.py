@@ -101,6 +101,8 @@ def test_chaos_header_on_each_provider_still_succeeds(client: openai.OpenAI, pro
 
 
 def test_streaming_survives_chaos(client: openai.OpenAI, provider_names: list[str]) -> None:
+    if len(provider_names) < 2:
+        pytest.skip("needs at least 2 providers to fall back")
     stream = client.chat.completions.create(
         model="auto",
         messages=CHAT_MESSAGES,

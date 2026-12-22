@@ -64,6 +64,7 @@ if state == 'half_open' then
     redis.call('DEL', KEYS[1], KEYS[2])
   else
     redis.call('HSET', KEYS[1], 'state', 'open', 'opened_at', ARGV[2])
+    redis.call('HDEL', KEYS[1], 'probe', 'probe_at')
   end
   return
 end
