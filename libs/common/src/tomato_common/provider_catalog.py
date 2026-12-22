@@ -22,6 +22,12 @@ class ProviderConfig(BaseModel):
     api_key_env: str = ""
     # Request fields this provider rejects; removed before sending.
     unsupported_params: tuple[str, ...] = ()
+    # Some providers refuse response_format together with tools; the gateway then checks the answer itself.
+    json_format_with_tools: bool = True
+    # Error codes that mean the model's answer was bad (not the request), so the next model gets a turn.
+    model_failure_codes: tuple[str, ...] = ()
+    # Gemini wants a thought_signature on every earlier tool call; calls made by other models get this stand-in.
+    thought_signature_placeholder: str | None = None
 
     @property
     def api_key(self) -> str:

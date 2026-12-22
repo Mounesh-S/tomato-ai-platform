@@ -15,6 +15,7 @@ members = [
     "tomato-control-plane",
     "tomato-eval-runner",
     "tomato-gateway",
+    "tomato-refund-agent",
     "tomato-trace-worker",
 ]
 
@@ -1997,6 +1998,7 @@ dependencies = [
     { name = "tomato-control-plane" },
     { name = "tomato-eval-runner" },
     { name = "tomato-gateway" },
+    { name = "tomato-refund-agent" },
     { name = "tomato-trace-worker" },
 ]
 
@@ -2019,6 +2021,7 @@ requires-dist = [
     { name = "tomato-control-plane", editable = "services/control-plane" },
     { name = "tomato-eval-runner", editable = "services/eval-runner" },
     { name = "tomato-gateway", editable = "services/gateway" },
+    { name = "tomato-refund-agent", editable = "apps/refund-agent" },
     { name = "tomato-trace-worker", editable = "services/trace-worker" },
 ]
 
@@ -2104,6 +2107,23 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.28" },
     { name = "jsonschema", specifier = ">=4.23" },
     { name = "orjson", specifier = ">=3.10" },
+    { name = "tomato-common", editable = "libs/common" },
+]
+
+[[package]]
+name = "tomato-refund-agent"
+version = "0.1.0"
+source = { editable = "apps/refund-agent" }
+dependencies = [
+    { name = "httpx" },
+    { name = "openai" },
+    { name = "tomato-common" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "httpx", specifier = ">=0.28" },
+    { name = "openai", specifier = ">=1.60" },
     { name = "tomato-common", editable = "libs/common" },
 ]
 

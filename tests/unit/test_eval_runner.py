@@ -1,8 +1,9 @@
 import uuid
 
 from eval_runner.eval_runner import EvalRunner, RunnerSettings
-from eval_runner.eval_store import ClaimedRun, DatasetItem, EvalResult, RunKey
+from eval_runner.eval_store import ClaimedRun, DatasetItem, EvalResult
 from eval_runner.gateway_client import GatewayAnswer
+from tomato_common.api_keys import IssuedKey
 
 ITEMS = [
     DatasetItem(uuid.uuid4(), {"text": "great"}, "positive"),
@@ -17,8 +18,8 @@ class FakeStore:
         self.status: str | None = None
         self.revoked = False
 
-    async def create_run_key(self, team_id: uuid.UUID, rpm: int) -> RunKey:
-        return RunKey(uuid.uuid4(), "tmt_run")
+    async def create_run_key(self, team_id: uuid.UUID, rpm: int) -> IssuedKey:
+        return IssuedKey(uuid.uuid4(), "tmt_run")
 
     async def revoke_key(self, key_id: uuid.UUID) -> None:
         self.revoked = True

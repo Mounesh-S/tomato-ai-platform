@@ -54,3 +54,4 @@ uv run pytest tests/contract      # the judges' contract, against the running st
 | 2026-12-22 | Claude Code | Built tasks 3–15 step by step (gateway, keys, streaming, routing, fallback, breaker, tests); I reviewed each task before committing |
 | 2026-12-22 | External AI reviewer | Audits after each task; findings checked and fixed |
 | 2026-12-22 | Claude Code | Built task 16 (Azure deploy), 17 (budgets, rate limits), 18 (trace pipeline), 19 (guardrails), 20 (cache), 21 (prompt registry) and 22 (eval runner); I reviewed each before committing |
+| 2026-12-23 | Claude Code | Built task 23 (refund agent on a mock shop, plus the Groq/Gemini tool-call fixes it found); I reviewed it before committing |

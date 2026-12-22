@@ -2,8 +2,8 @@ import httpx
 import orjson
 import pytest
 
-from gateway.providers.base import ProviderError
-from gateway.providers.openai_compatible import OpenAICompatibleProvider
+from gateway.providers.base import FailureScope, ProviderError
+from gateway.providers.openai_compatible import OpenAICompatibleProvider, with_thought_signatures
 from tests.unit.helpers import make_model
 from tomato_common.provider_catalog import ProviderConfig, ProviderKind
 
@@ -16,13 +16,18 @@ STREAM_BODY = (
 
 
 def provider_answering(
-    handler: httpx.MockTransport, unsupported_params: tuple[str, ...] = ()
+    handler: httpx.MockTransport,
+    unsupported_params: tuple[str, ...] = (),
+    json_format_with_tools: bool = True,
+    model_failure_codes: tuple[str, ...] = (),
 ) -> OpenAICompatibleProvider:
     config = ProviderConfig(
         name="fake",
         kind=ProviderKind.OPENAI_COMPATIBLE,
         base_url="http://fake/v1",
         unsupported_params=unsupported_params,
+        json_format_with_tools=json_format_with_tools,
+        model_failure_codes=model_failure_codes,
     )
     return OpenAICompatibleProvider(config, connect_timeout_s=1, max_connections=1, transport=handler)
 
@@ -39,6 +44,43 @@ async def test_complete_sends_upstream_model_and_drops_unsupported_params() -> N
     assert completion["model"] == "our-name"
     assert "logit_bias" not in sent_bodies[0]
     assert sent_bodies[0]["stream"] is False
+
+
+@pytest.mark.parametrize(("json_format_with_tools", "format_sent"), [(False, False), (True, True)])
+async def test_json_format_is_left_out_with_tools_only_where_the_provider_refuses_both(
+    json_format_with_tools: bool, format_sent: bool
+) -> None:
+    sent_bodies: list[dict[str, object]] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent_bodies.append(orjson.loads(request.content))
+        return httpx.Response(200, json={"choices": []})
+
+    provider = provider_answering(httpx.MockTransport(answer), json_format_with_tools=json_format_with_tools)
+    chat_body = {"messages": [], "tools": [{"type": "function"}], "response_format": {"type": "json_object"}}
+    await provider.complete(chat_body, MODEL, 5)
+    await provider.complete({"messages": [], "response_format": {"type": "json_object"}}, MODEL, 5)
+    assert ("response_format" in sent_bodies[0]) is format_sent
+    assert "response_format" in sent_bodies[1]
+
+
+async def test_bad_model_answer_labelled_400_moves_on_to_the_next_model() -> None:
+    def answer(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": {"message": "called tool 'json'", "code": "tool_use_failed"}})
+
+    provider = provider_answering(httpx.MockTransport(answer), model_failure_codes=("tool_use_failed",))
+    with pytest.raises(ProviderError) as raised:
+        await provider.complete({"messages": []}, MODEL, 5)
+    assert raised.value.scope is FailureScope.MODEL
+
+
+def test_tool_calls_from_another_model_get_the_signature_stand_in() -> None:
+    signed = {"id": "a", "extra_content": {"google": {"thought_signature": "real"}}}
+    messages = [{"role": "user"}, {"role": "assistant", "tool_calls": [signed, {"id": "b"}]}]
+    calls = with_thought_signatures(messages, "stand-in")[1]["tool_calls"]
+    assert calls[0] == signed
+    assert calls[1]["extra_content"]["google"]["thought_signature"] == "stand-in"
+    assert "extra_content" not in messages[1]["tool_calls"][1]
 
 
 async def test_stream_fills_tool_call_index_and_groq_usage() -> None:

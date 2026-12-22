@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tomato refund assistant</title>
+<style>
+  :root { --ink: #1f2328; --muted: #656d76; --line: #d0d7de; --accent: #d1242f; --soft: #f6f8fa; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, sans-serif; color: var(--ink); background: #fff; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 140px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .lead { color: var(--muted); margin: 0 0 16px; }
+  .examples { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+  .examples button { border: 1px solid var(--line); background: var(--soft); border-radius: 16px; padding: 6px 12px; cursor: pointer; font: inherit; font-size: 13px; }
+  .message { margin: 12px 0; padding: 10px 14px; border-radius: 10px; max-width: 85%; white-space: pre-wrap; }
+  .customer { background: var(--soft); margin-left: auto; }
+  .agent { border: 1px solid var(--line); }
+  .decision { display: inline-block; margin-top: 6px; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 10px; background: #ddf4ff; }
+  .decision.refunded { background: #dafbe1; } .decision.escalated { background: #fff8c5; } .decision.denied { background: #ffebe9; }
+  details { margin-top: 6px; font-size: 13px; color: var(--muted); }
+  pre { white-space: pre-wrap; word-break: break-word; background: var(--soft); padding: 8px; border-radius: 6px; margin: 4px 0; }
+  form { position: fixed; bottom: 0; left: 0; right: 0; background: #fff; border-top: 1px solid var(--line); padding: 12px 16px; }
+  .composer { max-width: 760px; margin: 0 auto; display: flex; gap: 8px; }
+  input { flex: 1; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+  button.send, button.reset { border: 0; border-radius: 8px; padding: 0 16px; font: inherit; cursor: pointer; }
+  button.send { background: var(--accent); color: #fff; } button.reset { background: var(--soft); }
+  button:disabled { opacity: .5; cursor: wait; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Tomato refund assistant</h1>
+  <p class="lead">A demo agent: it checks orders in a mock shop and follows the refund rules. Every AI call goes through the Tomato gateway.</p>
+  <div class="examples" id="examples"></div>
+  <div id="conversation"></div>
+</main>
+<form id="composer">
+  <div class="composer">
+    <input id="message" maxlength="2000" autocomplete="off" placeholder="Describe your problem, e.g. order 1042 arrived broken" required>
+    <button class="send" id="send">Send</button>
+    <button class="reset" id="reset" type="button" title="Start a new conversation">New</button>
+  </div>
+</form>
+<script>
+  const EXAMPLES = [
+    "My order 1042 arrived with a cracked jar, I want a refund.",
+    "Order 1043, the TV screen is smashed. Refund please.",
+    "I don't like the shoes from order 1044 any more, can I return them?",
+    "Please refund order 1045, it was damaged.",
+    "I forgot my order number. My phone is 98765 43210, which orders do I have?",
+  ];
+  const conversation = document.getElementById("conversation");
+  const input = document.getElementById("message");
+  const sendButton = document.getElementById("send");
+  let sessionId = sessionStorage.getItem("agentSession") || newSession();
+
+  function newSession() {
+    const id = crypto.randomUUID();
+    sessionStorage.setItem("agentSession", id);
+    return id;
+  }
+
+  // Only textContent is used for anything the server or the model wrote, so nothing can inject HTML.
+  function addBubble(text, kind) {
+    const bubble = document.createElement("div");
+    bubble.className = "message " + kind;
+    bubble.textContent = text;
+    conversation.appendChild(bubble);
+    bubble.scrollIntoView({ behavior: "smooth", block: "end" });
+    return bubble;
+  }
+
+  function addAgentReply(answer) {
+    const bubble = addBubble(answer.reply, "agent");
+    const badge = document.createElement("div");
+    badge.className = "decision " + answer.decision;
+    badge.textContent = answer.decision.replaceAll("_", " ");
+    bubble.appendChild(badge);
+    if (answer.steps.length) {
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = answer.steps.length + " tool call(s)";
+      details.appendChild(summary);
+      for (const step of answer.steps) {
+        const block = document.createElement("pre");
+        block.textContent = step.tool + "(" + step.arguments + ")\n→ " + JSON.stringify(step.result);
+        details.appendChild(block);
+      }
+      bubble.appendChild(details);
+    }
+  }
+
+  async function send(text) {
+    addBubble(text, "customer");
+    sendButton.disabled = true;
+    const waiting = addBubble("…", "agent");
+    try {
+      const response = await fetch("/agent/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: sessionId, message: text }),
+      });
+      const answer = await response.json();
+      waiting.remove();
+      if (response.ok) addAgentReply(answer);
+      else addBubble("Error: " + (answer.detail || response.status), "agent");
+    } catch (error) {
+      waiting.remove();
+      addBubble("Network error, please try again.", "agent");
+    } finally {
+      sendButton.disabled = false;
+      input.focus();
+    }
+  }
+
+  for (const example of EXAMPLES) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = example;
+    button.onclick = () => send(example);
+    document.getElementById("examples").appendChild(button);
+  }
+  document.getElementById("composer").onsubmit = (event) => {
+    event.preventDefault();
+    const text = input.value.trim();
+    if (text) { input.value = ""; send(text); }
+  };
+  document.getElementById("reset").onclick = () => { sessionId = newSession(); conversation.replaceChildren(); };
+</script>
+</body>
+</html>

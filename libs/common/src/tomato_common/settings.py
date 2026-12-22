@@ -72,6 +72,17 @@ class Settings(BaseSettings):
     eval_poll_interval_s: float = 1.0
     eval_runner_rpm: int = 600
 
+    control_plane_internal_url: str = "http://control-plane:8000"
+    refund_agent_team: str = "refund-agent"
+    refund_agent_rpm: int = 120
+    # Caps what the public demo page can spend in a month.
+    refund_agent_budget_inr: float = 100.0
+    refund_agent_strategy: str = "best_quality"
+    refund_agent_models: list[str] = ["groq/gpt-oss-120b", "gemini-3.5-flash-lite"]
+    refund_agent_max_steps: int = 6
+    refund_agent_history_ttl_s: int = 3600
+    refund_agent_messages_per_hour: int = 60
+
     def postgres_connect_args(self) -> PostgresConnectArgs:
         return PostgresConnectArgs(
             host=self.db_host,

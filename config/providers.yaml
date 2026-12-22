@@ -12,10 +12,15 @@ providers:
     base_url: https://api.groq.com/openai/v1
     api_key_env: GROQ_API_KEY
     unsupported_params: [logprobs, top_logprobs, logit_bias, n]
+    json_format_with_tools: false
+    # gpt-oss sometimes calls a tool that doesn't exist; Groq refuses that answer with a 400.
+    model_failure_codes: [tool_use_failed, json_validate_failed]
   gemini:
     kind: openai_compatible
     base_url: https://generativelanguage.googleapis.com/v1beta/openai
     api_key_env: GEMINI_API_KEY
+    # Google's documented value for tool calls that came from another model (needed after a fallback).
+    thought_signature_placeholder: skip_thought_signature_validator
   mock-alpha:
     kind: mock
   mock-beta:

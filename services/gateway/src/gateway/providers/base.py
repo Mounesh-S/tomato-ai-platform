@@ -28,14 +28,20 @@ class ProviderError(Exception):
         message: str,
         status_code: int | None = None,
         retry_after_s: float | None = None,
+        *,
+        model_failed: bool = False,
     ) -> None:
         super().__init__(message)
         self.provider_name = provider_name
         self.status_code = status_code
         self.retry_after_s = retry_after_s
+        # True when the model produced a bad answer, even if the provider labels it a 400.
+        self.model_failed = model_failed
 
     @property
     def scope(self) -> FailureScope:
+        if self.model_failed:
+            return FailureScope.MODEL
         if self.status_code in CLIENT_ERROR_STATUSES:
             return FailureScope.CLIENT
         if self.status_code in MODEL_ERROR_STATUSES:

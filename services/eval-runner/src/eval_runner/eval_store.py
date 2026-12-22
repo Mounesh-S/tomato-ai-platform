@@ -5,7 +5,7 @@ from typing import Any
 import asyncpg
 import orjson
 
-from tomato_common.api_keys import generate_api_key
+from tomato_common.api_keys import IssuedKey, issue_api_key
 
 # Only one runner works at a time, so a run still marked running was cut off by a restart.
 REQUEUE_INTERRUPTED = "UPDATE eval_runs SET status = 'queued' WHERE status = 'running'"
@@ -25,7 +25,6 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 ON CONFLICT DO NOTHING
 """
 FINISH_RUN = "UPDATE eval_runs SET status = $2, error = $3, finished_at = now() WHERE id = $1"
-INSERT_RUN_KEY = "INSERT INTO api_keys (team_id, key_hash, prefix, rpm) VALUES ($1, $2, $3, $4) RETURNING id"
 REVOKE_KEY = "UPDATE api_keys SET revoked_at = now() WHERE id = $1"
 
 
@@ -59,12 +58,6 @@ class EvalResult:
     cost_micro_inr: int
     judge_cost_micro_inr: int
     error: str | None
-
-
-@dataclass(frozen=True, slots=True)
-class RunKey:
-    key_id: uuid.UUID
-    plain_key: str
 
 
 class EvalStore:
@@ -118,13 +111,9 @@ class EvalStore:
     async def finish_run(self, run_id: uuid.UUID, status: str, error: str | None = None) -> None:
         await self._postgres_pool.execute(FINISH_RUN, run_id, status, error)
 
-    async def create_run_key(self, team_id: uuid.UUID, rpm: int) -> RunKey:
+    async def create_run_key(self, team_id: uuid.UUID, rpm: int) -> IssuedKey:
         # A key that lives only for this run and only in memory: no plain key is ever stored.
-        api_key = generate_api_key()
-        key_id = await self._postgres_pool.fetchval(
-            INSERT_RUN_KEY, team_id, api_key.key_hash, api_key.display_prefix, rpm
-        )
-        return RunKey(key_id=key_id, plain_key=api_key.plain_key)
+        return await issue_api_key(self._postgres_pool, team_id, rpm)
 
     async def revoke_key(self, key_id: uuid.UUID) -> None:
         await self._postgres_pool.execute(REVOKE_KEY, key_id)

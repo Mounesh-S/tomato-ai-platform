@@ -155,7 +155,7 @@ Speed tricks: uvicorn + uvloop, several workers, `orjson`, one shared `httpx` cl
 - Trace list with filters (team, session, status) and a detail view of every attempt.
 
 ### M8 — Refund agent
-- Mock orders database (schema `shop`): customers, orders, order_items, refunds. ~50 seeded orders covering real cases (damaged, late, already refunded, out of window, high value).
+- Mock orders database (`shop_` tables in schema public): customers, orders, order_items, refunds. ~50 seeded orders covering real cases (damaged, late, already refunded, out of window, high value).
 - Tools: `lookup_order`, `list_customer_orders`, `check_refund_eligibility`, `issue_refund`, `escalate_to_human` (rename if the brief gives exact names).
 - Plain async loop, OpenAI SDK → **our gateway** with its own team key. Max 6 steps. Chat state in Redis.
 - **Rules enforced in tool code**, not just the prompt: idempotency key on `issue_refund`, > ₹5,000 → escalate.

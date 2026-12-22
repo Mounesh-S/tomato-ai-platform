@@ -31,4 +31,4 @@ Owner's rule: **code must be very structured, generic and efficient; comments on
 - One task at a time: explain → build → stage only that task's files → owner reviews → commit → push only on the owner's yes.
 - Commit messages: one plain, human sentence (e.g. "Add circuit breaker shared through redis"). No tool names, no trailers.
 - Secrets only in `.env`; gitleaks runs on every commit.
-- Before staging, all must pass: `uv run ruff format .`, `uv run ruff check .`, `uv run mypy libs/common/src services/*/src`.
+- Before staging, all must pass: `uv run ruff format .`, `uv run ruff check .`, `uv run mypy libs/common/src services/*/src apps/*/src`.

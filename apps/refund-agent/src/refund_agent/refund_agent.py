@@ -1,0 +1,201 @@
+import datetime
+import logging
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import Any, Protocol
+
+import orjson
+import redis.asyncio as aioredis
+from openai import AsyncOpenAI
+
+from refund_agent.agent_tools import AgentToolbox, ToolResult
+
+logger = logging.getLogger("refund_agent")
+
+MAX_HISTORY_MESSAGES = 40
+
+
+class Decision(StrEnum):
+    REFUNDED = "refunded"
+    ESCALATED = "escalated"
+    DENIED = "denied"
+    NEEDS_MORE_INFO = "needs_more_info"
+    ANSWERED = "answered"
+    UNRESOLVED = "unresolved"
+
+
+# Checked by the gateway on every final answer (one repair try), on any provider.
+FINAL_ANSWER_FORMAT = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "agent_reply",
+        "schema": {
+            "type": "object",
+            "properties": {
+                "reply": {"type": "string", "minLength": 1},
+                "decision": {"type": "string", "enum": [decision.value for decision in Decision]},
+            },
+            "required": ["reply", "decision"],
+        },
+    },
+}
+# Money decisions are only believed when a tool actually did them.
+ACTION_DECISIONS = {
+    "issue_refund": ("refunded", Decision.REFUNDED),
+    "escalate_to_human": ("escalated", Decision.ESCALATED),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class ToolCall:
+    call_id: str
+    name: str
+    arguments: str
+
+
+@dataclass(frozen=True, slots=True)
+class AssistantTurn:
+    content: str | None
+    tool_calls: list[ToolCall]
+    # Tool calls exactly as the model sent them: Gemini needs its thought_signature back on the next turn.
+    raw_tool_calls: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class AgentStep:
+    tool: str
+    arguments: str
+    result: ToolResult
+
+
+@dataclass(slots=True)
+class AgentReply:
+    reply: str
+    decision: Decision
+    steps: list[AgentStep] = field(default_factory=list)
+
+
+class ChatModel(Protocol):
+    async def next_turn(
+        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]], session_id: str
+    ) -> AssistantTurn: ...
+
+
+class GatewayChatModel:
+    # The agent's only way to a model: our gateway, with its own key, prompt and session id.
+    def __init__(self, openai_client: AsyncOpenAI, prompt_reference: str) -> None:
+        self._openai_client = openai_client
+        self._prompt_reference = prompt_reference
+
+    async def next_turn(
+        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]], session_id: str
+    ) -> AssistantTurn:
+        # The SDK types messages as its own TypedDicts; plain dicts are what it sends anyway.
+        completion = await self._openai_client.chat.completions.create(  # type: ignore[call-overload]
+            model="auto",
+            messages=messages,
+            tools=tools,
+            response_format=FINAL_ANSWER_FORMAT,
+            extra_headers={"X-Tomato-Prompt": self._prompt_reference, "X-Tomato-Session": session_id},
+            extra_body={"prompt_variables": {"today": datetime.date.today().isoformat()}},
+        )
+        message = completion.choices[0].message
+        tool_calls = [
+            ToolCall(call.id, call.function.name, call.function.arguments)
+            for call in message.tool_calls or []
+            if call.type == "function"
+        ]
+        raw_tool_calls = [call.model_dump(exclude_none=True) for call in message.tool_calls or []]
+        return AssistantTurn(content=message.content, tool_calls=tool_calls, raw_tool_calls=raw_tool_calls)
+
+
+class ChatHistory:
+    # Conversations live in Redis, so any agent process can continue any chat.
+    def __init__(self, redis_client: aioredis.Redis, ttl_s: int) -> None:
+        self._redis_client = redis_client
+        self._ttl_s = ttl_s
+
+    async def load(self, session_id: str) -> list[dict[str, Any]]:
+        stored = await self._redis_client.get(self._key(session_id))
+        return list(orjson.loads(stored)) if stored else []
+
+    async def save(self, session_id: str, messages: list[dict[str, Any]]) -> None:
+        await self._redis_client.set(self._key(session_id), orjson.dumps(recent_turns(messages)), ex=self._ttl_s)
+
+    @staticmethod
+    def _key(session_id: str) -> str:
+        return f"agent:history:{session_id}"
+
+
+def recent_turns(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    # Cut only where a customer message starts, so a tool result never loses the call it answers.
+    if len(messages) <= MAX_HISTORY_MESSAGES:
+        return messages
+    turn_starts = [index for index, message in enumerate(messages) if message.get("role") == "user"]
+    cut_at = next((index for index in turn_starts if len(messages) - index <= MAX_HISTORY_MESSAGES), turn_starts[-1])
+    return messages[cut_at:]
+
+
+class RefundAgent:
+    def __init__(self, chat_model: ChatModel, toolbox: AgentToolbox, chat_history: ChatHistory, max_steps: int) -> None:
+        self._chat_model = chat_model
+        self._toolbox = toolbox
+        self._chat_history = chat_history
+        self._max_steps = max_steps
+
+    async def reply(self, session_id: str, customer_message: str) -> AgentReply:
+        messages = [*await self._chat_history.load(session_id), {"role": "user", "content": customer_message}]
+        steps: list[AgentStep] = []
+        gateway_session = f"agent-{session_id}"
+        for _ in range(self._max_steps):
+            turn = await self._chat_model.next_turn(messages, self._toolbox.tool_definitions(), gateway_session)
+            if not turn.tool_calls:
+                agent_reply = final_reply(turn.content, steps)
+                messages.append({"role": "assistant", "content": turn.content or ""})
+                await self._chat_history.save(session_id, messages)
+                return agent_reply
+            messages.append(assistant_tool_message(turn))
+            for tool_call in turn.tool_calls:
+                result = await self._toolbox.call(tool_call.name, tool_call.arguments)
+                steps.append(AgentStep(tool_call.name, tool_call.arguments, result))
+                messages.append(
+                    {"role": "tool", "tool_call_id": tool_call.call_id, "content": orjson.dumps(result).decode()}
+                )
+        # Out of steps: say so honestly rather than guess.
+        await self._chat_history.save(session_id, messages)
+        return AgentReply(
+            "Sorry, I couldn't finish checking this. Please share your order number and I'll try again.",
+            Decision.UNRESOLVED,
+            steps,
+        )
+
+
+def assistant_tool_message(turn: AssistantTurn) -> dict[str, Any]:
+    tool_calls = turn.raw_tool_calls or [
+        {"id": call.call_id, "type": "function", "function": {"name": call.name, "arguments": call.arguments}}
+        for call in turn.tool_calls
+    ]
+    return {"role": "assistant", "content": turn.content, "tool_calls": tool_calls}
+
+
+def final_reply(content: str | None, steps: list[AgentStep]) -> AgentReply:
+    try:
+        answer = orjson.loads(content or "")
+        reply_text, claimed = str(answer["reply"]), Decision(answer["decision"])
+    except (orjson.JSONDecodeError, KeyError, TypeError, ValueError):
+        reply_text, claimed = content or "", Decision.ANSWERED
+    done_actions = {
+        decision
+        for step in steps
+        for tool, (result_flag, decision) in ACTION_DECISIONS.items()
+        if step.tool == tool and step.result.get(result_flag) is True
+    }
+    if done_actions:
+        decision = Decision.REFUNDED if Decision.REFUNDED in done_actions else Decision.ESCALATED
+    elif claimed in (Decision.REFUNDED, Decision.ESCALATED):
+        # The model said it acted but no tool did: report what really happened.
+        logger.warning("model claimed %s without the tool doing it", claimed)
+        decision = Decision.ANSWERED
+    else:
+        decision = claimed
+    return AgentReply(reply_text, decision, steps)

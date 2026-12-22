@@ -12,11 +12,13 @@ COPY services/gateway/pyproject.toml services/gateway/
 COPY services/control-plane/pyproject.toml services/control-plane/
 COPY services/trace-worker/pyproject.toml services/trace-worker/
 COPY services/eval-runner/pyproject.toml services/eval-runner/
+COPY apps/refund-agent/pyproject.toml apps/refund-agent/
 RUN --mount=from=uv,source=/uv,target=/bin/uv \
     uv sync --frozen --no-dev --no-install-workspace --package ${PACKAGE}
 
 COPY libs libs
 COPY services services
+COPY apps apps
 COPY config config
 RUN --mount=from=uv,source=/uv,target=/bin/uv \
     uv sync --frozen --no-dev --package ${PACKAGE}

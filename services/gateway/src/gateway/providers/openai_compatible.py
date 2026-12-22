@@ -1,4 +1,5 @@
 from collections.abc import AsyncIterator
+from typing import Any
 
 import httpx
 import orjson
@@ -33,6 +34,41 @@ def provider_error_message(raw_body: bytes) -> str:
     return str(message or raw_body.decode(errors="replace"))[:MAX_ERROR_MESSAGE_LENGTH]
 
 
+def provider_error_code(raw_body: bytes) -> str | None:
+    try:
+        error = orjson.loads(raw_body).get("error")
+    except (orjson.JSONDecodeError, AttributeError):
+        return None
+    code = error.get("code") if isinstance(error, dict) else None
+    return code if isinstance(code, str) else None
+
+
+def with_thought_signatures(messages: list[Any], placeholder: str) -> list[Any]:
+    # Earlier tool calls from another model have no signature, which Gemini refuses without this stand-in.
+    signed_messages = []
+    for message in messages:
+        tool_calls = message.get("tool_calls") if isinstance(message, dict) else None
+        if isinstance(tool_calls, list) and any(not has_thought_signature(call) for call in tool_calls):
+            message = {
+                **message,
+                "tool_calls": [
+                    call
+                    if has_thought_signature(call) or not isinstance(call, dict)
+                    else {**call, "extra_content": {"google": {"thought_signature": placeholder}}}
+                    for call in tool_calls
+                ],
+            }
+        signed_messages.append(message)
+    return signed_messages
+
+
+def has_thought_signature(tool_call: object) -> bool:
+    if not isinstance(tool_call, dict):
+        return True
+    google_extras = (tool_call.get("extra_content") or {}).get("google") or {}
+    return bool(google_extras.get("thought_signature"))
+
+
 def fill_in_provider_gaps(reply: ChatBody, model: ModelConfig) -> ChatBody:
     reply["model"] = model.id
     groq_extras = reply.get("x_groq")
@@ -56,6 +92,9 @@ class OpenAICompatibleProvider:
     ) -> None:
         self.name = config.name
         self._unsupported_params = frozenset(config.unsupported_params)
+        self._json_format_with_tools = config.json_format_with_tools
+        self._model_failure_codes = frozenset(config.model_failure_codes)
+        self._thought_signature_placeholder = config.thought_signature_placeholder
         self._connect_timeout_s = connect_timeout_s
         self._http_client = httpx.AsyncClient(
             base_url=config.base_url.rstrip("/") + "/",
@@ -111,6 +150,13 @@ class OpenAICompatibleProvider:
 
     def _provider_body(self, chat_body: ChatBody, model: ModelConfig, *, stream: bool) -> ChatBody:
         provider_body = {name: value for name, value in chat_body.items() if name not in self._unsupported_params}
+        if not self._json_format_with_tools and provider_body.get("tools"):
+            # The format is still enforced: the gateway checks the final answer and repairs it once.
+            provider_body.pop("response_format", None)
+        if self._thought_signature_placeholder and isinstance(provider_body.get("messages"), list):
+            provider_body["messages"] = with_thought_signatures(
+                provider_body["messages"], self._thought_signature_placeholder
+            )
         provider_body["model"] = model.upstream_model_id
         provider_body["stream"] = stream
         if stream:
@@ -133,4 +179,10 @@ class OpenAICompatibleProvider:
         return chunk
 
     def _error_from_reply(self, status_code: int, raw_body: bytes, headers: httpx.Headers) -> ProviderError:
-        return ProviderError(self.name, provider_error_message(raw_body), status_code, retry_after_seconds(headers))
+        return ProviderError(
+            self.name,
+            provider_error_message(raw_body),
+            status_code,
+            retry_after_seconds(headers),
+            model_failed=provider_error_code(raw_body) in self._model_failure_codes,
+        )
