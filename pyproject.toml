@@ -1,0 +1,36 @@
+[project]
+name = "tomato-ai-platform"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["tomato-common", "tomato-gateway", "tomato-control-plane"]
+
+[dependency-groups]
+dev = ["ruff>=0.8", "mypy>=1.13", "asyncpg-stubs>=0.30"]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["libs/common", "services/gateway", "services/control-plane"]
+
+[tool.uv.sources]
+tomato-common = { workspace = true }
+tomato-gateway = { workspace = true }
+tomato-control-plane = { workspace = true }
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "N", "B", "UP", "S", "ASYNC", "SIM", "C4", "RUF", "ANN", "PT", "PTH", "RET"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["tomato_common", "gateway", "control_plane"]
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+plugins = ["pydantic.mypy"]
+mypy_path = ["libs/common/src", "services/gateway/src", "services/control-plane/src"]
+explicit_package_bases = true

@@ -16,7 +16,13 @@ uv tool install pre-commit        # one time
 pre-commit install                # scans every commit for secrets
 ```
 
-How to run the services is added here as they are built.
+## Run
+
+```bash
+docker compose up -d --build
+curl localhost:8080/healthz       # gateway
+curl localhost:8080/api/health    # control plane
+```
 
 ## AI usage log
 

@@ -1,13 +1,36 @@
+x-python-service: &python-service
+  restart: unless-stopped
+  environment:
+    DB_NAME: ${POSTGRES_DB}
+    DB_USER: ${APP_DB_USER}
+    DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
+    REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+  networks: [edge, backend]
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  mem_limit: 512m
+  stop_grace_period: 30s
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/livez', timeout=2)"]
+    interval: 5s
+    timeout: 3s
+    retries: 10
+
 services:
   postgres:
     image: pgvector/pgvector:pg17
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB}
       APP_DB_USER: ${APP_DB_USER}
-      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./infra/postgres:/docker-entrypoint-initdb.d:ro
@@ -24,9 +47,9 @@ services:
     image: redis:7-alpine
     restart: unless-stopped
     command: [
-      "redis-server", "--appendonly", "yes",
+      "redis-server", "--appendonly", "yes", "--maxmemory", "192mb", "--maxmemory-policy", "noeviction",
       "--user", "default", "off",
-      "--user", "app", "on", ">${REDIS_PASSWORD}", "~*", "&*", "+@all", "-@dangerous",
+      "--user", "app", "on", ">${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}", "~*", "&*", "+@all", "-@dangerous",
     ]
     environment:
       REDISCLI_AUTH: ${REDIS_PASSWORD}
@@ -41,16 +64,35 @@ services:
       timeout: 3s
       retries: 10
 
+  gateway:
+    <<: *python-service
+    build:
+      context: .
+      dockerfile: infra/python-service.Dockerfile
+      args: { PACKAGE: tomato-gateway, APP: "gateway.main:app" }
+
+  control-plane:
+    <<: *python-service
+    build:
+      context: .
+      dockerfile: infra/python-service.Dockerfile
+      args: { PACKAGE: tomato-control-plane, APP: "control_plane.main:app" }
+
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
     ports:
-      - "${TOMATO_HTTP_PORT:-8080}:80"
+      - "127.0.0.1:${TOMATO_HTTP_PORT:-8080}:80"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddydata:/data
       - caddyconfig:/config
+    depends_on:
+      gateway: { condition: service_healthy }
+      control-plane: { condition: service_healthy }
     networks: [edge]
+    read_only: true
+    tmpfs: [/tmp]
     cap_drop: [ALL]
     cap_add: [NET_BIND_SERVICE]
     security_opt: [no-new-privileges:true]

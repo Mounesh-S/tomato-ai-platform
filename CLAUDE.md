@@ -11,6 +11,8 @@ Owner's rule: **code must be very structured, generic and efficient; comments on
 ## Generic
 - Program to small interfaces (`Protocol`), e.g. one `ProviderAdapter`, one `TraceWriter`, one `Scorer`. New provider/scorer/store = new class or config entry, no edits to callers.
 - Registries over `if/elif` chains on names.
+- Use a class when data and the actions on it belong together (a connection, a check, a provider). Use a plain function for one simple step.
+- Extending means adding a new class, never editing the code that uses it.
 
 ## Efficient
 - Hot path: no blocking calls in `async def`; CPU work (embeddings, big regex) goes to an executor.
@@ -28,3 +30,4 @@ Owner's rule: **code must be very structured, generic and efficient; comments on
 - One task at a time: explain → build → stage only that task's files → owner reviews → commit → push only on the owner's yes.
 - Commit messages: one plain, human sentence (e.g. "Add circuit breaker shared through redis"). No tool names, no trailers.
 - Secrets only in `.env`; gitleaks runs on every commit.
+- Before staging, all must pass: `uv run ruff format .`, `uv run ruff check .`, `uv run mypy libs/common/src services/*/src`.

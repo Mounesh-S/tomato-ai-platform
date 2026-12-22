@@ -1,0 +1,25 @@
+FROM python:3.12-slim
+COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /bin/uv
+ENV PYTHONUNBUFFERED=1 UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/app/.venv
+WORKDIR /app
+
+ARG PACKAGE
+# Dependencies first, from manifests only, so this layer is reused until a dependency changes.
+COPY pyproject.toml uv.lock ./
+COPY libs/common/pyproject.toml libs/common/
+COPY services/gateway/pyproject.toml services/gateway/
+COPY services/control-plane/pyproject.toml services/control-plane/
+RUN uv sync --frozen --no-dev --no-install-workspace --package ${PACKAGE}
+
+COPY libs libs
+COPY services services
+RUN uv sync --frozen --no-dev --package ${PACKAGE}
+
+RUN useradd --system --no-create-home app
+USER app
+ENV PATH=/app/.venv/bin:$PATH
+ARG APP
+ENV APP=${APP}
+EXPOSE 8000
+# Only Caddy can reach this port, so its forwarded client IP is trusted.
+CMD ["sh", "-c", "exec uvicorn \"$APP\" --host 0.0.0.0 --port 8000 --no-server-header --forwarded-allow-ips '*' --timeout-graceful-shutdown 20"]

@@ -10,9 +10,9 @@ One task at a time. For each task:
 
 | # | Task | What you learn | Commit message | Status |
 |---|------|----------------|----------------|--------|
-| 1 | Project basics: .gitignore, .env.example, README, secret check | how secrets stay out of git | Add project basics and secret scanning | todo |
-| 2 | Docker stack: Postgres, Redis, Caddy | what each service does, one URL for everything | Set up docker compose with postgres, redis and caddy | todo |
-| 3 | Gateway and control plane "hello" services + one Dockerfile | FastAPI app, health checks, Docker image layers | Add gateway and control plane services with health checks | todo |
+| 1 | Project basics: .gitignore, .env.example, README, secret check | how secrets stay out of git | Add project basics and secret scanning | done |
+| 2 | Docker stack: Postgres, Redis, Caddy | what each service does, one URL for everything | Set up docker compose with postgres, redis and caddy | done |
+| 3 | Gateway and control plane "hello" services + one Dockerfile | FastAPI app, health checks, Docker image layers | Add gateway and control plane services with health checks | done |
 | 4 | Database tables: teams, API keys, routes | schema design, migrations | Add database migrations for teams, keys and routes | todo |
 | 5 | API keys + test hook `POST /api/eval/team` | hashing keys, creating a team | Add team creation and API keys | todo |
 | 6 | Provider list (`providers.yaml`) + `GET /api/eval/providers` | config-driven providers and prices | Add provider catalog | todo |

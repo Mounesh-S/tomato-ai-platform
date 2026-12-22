@@ -14,6 +14,24 @@
 		Referrer-Policy no-referrer
 	}
 
+	handle /v1/* {
+		reverse_proxy gateway:8000 {
+			flush_interval -1
+		}
+	}
+
+	handle /healthz {
+		reverse_proxy gateway:8000
+	}
+
+	handle /api/* {
+		header {
+			Cache-Control no-store
+			defer
+		}
+		reverse_proxy control-plane:8000
+	}
+
 	handle / {
 		respond "Tomato AI Platform" 200
 	}
