@@ -2,7 +2,8 @@
 	admin off
 }
 
-:80 {
+# SITE_ADDRESS is the public domain in production (Caddy then gets HTTPS certificates itself).
+{$SITE_ADDRESS::80} {
 	request_body {
 		max_size 10MB
 	}
@@ -12,6 +13,7 @@
 		X-Content-Type-Options nosniff
 		X-Frame-Options DENY
 		Referrer-Policy no-referrer
+		Strict-Transport-Security "max-age=31536000"
 	}
 
 	handle /v1/* {

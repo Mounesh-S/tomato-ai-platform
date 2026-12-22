@@ -24,6 +24,20 @@ curl localhost:8080/healthz       # gateway
 curl localhost:8080/api/health    # control plane
 ```
 
+## Live
+
+https://tomato-ai-120d18.koreacentral.cloudapp.azure.com — e.g. `curl -X POST <url>/api/eval/team`, then call `<url>/v1/chat/completions` with the returned key.
+
+## Deploy
+
+One Azure VM (Ubuntu, Docker) in Korea Central: Gemini rejects requests from some regions (e.g. Hong Kong).
+Only ports 80/443 are public (SSH only from the owner's IP); Caddy gets the HTTPS certificate itself.
+
+```bash
+# on the VM, with a production .env (new passwords, provider keys, SITE_ADDRESS=<domain>, TOMATO_ENABLE_MOCK=0)
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+```
+
 ## Tests
 
 ```bash

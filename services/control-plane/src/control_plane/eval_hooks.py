@@ -1,9 +1,10 @@
 import uuid
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from control_plane.teams import DefaultRoute, NewTeam, TeamStore
+from tomato_common.fixed_window_limiter import FixedWindowLimiter
 from tomato_common.settings import get_settings
 
 # The judges' automated tests call these routes: paths and field names must not change.
@@ -22,8 +23,17 @@ class EvalTeamResponse(BaseModel):
 
 @router.post("/team")
 async def create_eval_team(request: Request, team_request: EvalTeamRequest | None = None) -> EvalTeamResponse:
-    team_request = team_request or EvalTeamRequest()
     settings = get_settings()
+    # The live link is public: limit how fast one visitor can create teams that spend our provider quota.
+    limiter = FixedWindowLimiter(
+        request.app.state.connections.redis_client, "eval-team", settings.eval_team_limit_per_hour, window_s=3600
+    )
+    limit_check = await limiter.check(request.client.host if request.client else "unknown")
+    if not limit_check.allowed:
+        raise HTTPException(
+            429, "Too many teams created from this address; try later", {"Retry-After": str(limit_check.retry_after_s)}
+        )
+    team_request = team_request or EvalTeamRequest()
     new_team = NewTeam(
         name=f"eval-{uuid.uuid4().hex[:12]}",
         rpm=team_request.rpm or settings.default_rpm,

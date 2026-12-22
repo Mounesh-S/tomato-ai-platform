@@ -26,7 +26,7 @@ One task at a time. For each task:
 | 14 | Chaos header | how the judges' tests fake an outage | Support the X-Tomato-Chaos header | done |
 | 15 | Tests + GitHub check | proving it works | Add tests and CI | done |
 
-| 16 | Live on Azure: VM, Caddy HTTPS, incognito check | deploying safely | Deploy to Azure | todo |
+| 16 | Live on Azure: VM, Caddy HTTPS, incognito check | deploying safely | Deploy to Azure | done |
 | 17 | Budgets (tokens + ₹) and RPM per key, clear 429s, usage ledger (M3) | atomic limits in Redis | Add budgets and rate limits | todo |
 | 18 | Traces: queue → Redis Streams → trace worker → Postgres (M7) | async pipelines | Add async trace pipeline | todo |
 | 19 | Guardrails: PII redaction + restore, blocked topics, JSON schema repair (M5) | safe LLM input/output | Add guardrails | todo |
