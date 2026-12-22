@@ -65,7 +65,11 @@ async def set_up_gateway(app: FastAPI, connections: Connections) -> AsyncIterato
             settings.stream_first_chunk_timeout_s,
         ),
         usage_accounting=UsageAccounting(
-            usage_limiter, usage_ledger, provider_catalog.usd_to_inr, settings.default_reserved_completion_tokens
+            usage_limiter,
+            usage_ledger,
+            provider_catalog.usd_to_inr,
+            settings.default_reserved_completion_tokens,
+            settings.max_reserved_completion_tokens,
         ),
         provider_adapters=provider_adapters,
         chaos_header_enabled=settings.chaos_header_enabled,

@@ -84,9 +84,12 @@ if redis.call('EXISTS', KEYS[1]) == 1 then
 end
 """
 
-# KEYS: 1 team month totals. ARGV: 1 spent_tokens 2 spent_micro_inr 3 key_ttl_s
+# KEYS: 1 team month totals, 2 reservation expiries, 3 reservation sizes
+# ARGV: 1 spent_tokens 2 spent_micro_inr 3 key_ttl_s
+# Old reservations are dropped with the totals, so settling them later can't push reserved_* below zero.
 REBUILD_TOTALS_SCRIPT = """
 if redis.call('EXISTS', KEYS[1]) == 0 then
+  redis.call('DEL', KEYS[2], KEYS[3])
   redis.call('HSET', KEYS[1], 'spent_tokens', ARGV[1], 'spent_micro_inr', ARGV[2],
              'reserved_tokens', 0, 'reserved_micro_inr', 0)
   redis.call('EXPIRE', KEYS[1], ARGV[3])
@@ -139,7 +142,7 @@ class UsageLimiter:
             # Redis lost this month's totals: rebuild them from the durable ledger, then try once more.
             month_spend = await self._usage_ledger.team_spend_since(team.team_id, month_start)
             await self._rebuild_totals(
-                keys=[self._totals_key(team.team_id, month)],
+                keys=self._budget_keys(team.team_id, month),
                 args=[month_spend.spent_tokens, month_spend.spent_micro_inr, BUDGET_KEY_TTL_S],
             )
             reserve_result = await self._run_reserve(request_id, team, month, worst_case_tokens, worst_case_micro_inr)
@@ -167,12 +170,7 @@ class UsageLimiter:
         now_ms = int(time.time() * 1000)
         money_budget = NO_LIMIT if team.budget_paise is None else team.budget_paise * MICRO_INR_PER_PAISA
         result: list[bytes] = await self._reserve(
-            keys=[
-                f"rpm:{team.api_key_id}",
-                self._totals_key(team.team_id, month),
-                f"budget:{team.team_id}:{month}:reservation_expiry",
-                f"budget:{team.team_id}:{month}:reservation_size",
-            ],
+            keys=[f"rpm:{team.api_key_id}", *self._budget_keys(team.team_id, month)],
             args=[
                 now_ms,
                 team.rpm,
@@ -192,11 +190,7 @@ class UsageLimiter:
         team_id, month = reservation.team.team_id, reservation.month
         try:
             await self._settle(
-                keys=[
-                    self._totals_key(team_id, month),
-                    f"budget:{team_id}:{month}:reservation_expiry",
-                    f"budget:{team_id}:{month}:reservation_size",
-                ],
+                keys=self._budget_keys(team_id, month),
                 args=[reservation.request_id, spent_tokens, spent_micro_inr],
             )
         except (OSError, aioredis.RedisError) as error:
@@ -224,5 +218,6 @@ class UsageLimiter:
         return GatewayError(429, "budget_exceeded", message, {"Retry-After": str(seconds_until_next_month())})
 
     @staticmethod
-    def _totals_key(team_id: uuid.UUID, month: str) -> str:
-        return f"budget:{team_id}:{month}:totals"
+    def _budget_keys(team_id: uuid.UUID, month: str) -> list[str]:
+        prefix = f"budget:{team_id}:{month}"
+        return [f"{prefix}:totals", f"{prefix}:reservation_expiry", f"{prefix}:reservation_size"]

@@ -52,6 +52,7 @@ class Settings(BaseSettings):
     eval_team_limit_per_hour: int = 200
     # Worst-case completion size reserved against budgets when a request sets no max_tokens.
     default_reserved_completion_tokens: int = 1024
+    max_reserved_completion_tokens: int = 32_768
     reservation_ttl_s: int = 300
     default_route_strategy: str = "cheapest"
     default_route_timeout_ms: int = 30_000

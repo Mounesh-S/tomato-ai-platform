@@ -15,18 +15,22 @@ class UsageAccounting:
         usage_ledger: UsageLedger,
         usd_to_inr: float,
         default_completion_tokens: int,
+        max_reserved_completion_tokens: int,
     ) -> None:
         self._usage_limiter = usage_limiter
         self._usage_ledger = usage_ledger
         self._usd_to_inr = usd_to_inr
         self._default_completion_tokens = default_completion_tokens
+        self._max_reserved_completion_tokens = max_reserved_completion_tokens
 
     async def reserve(
         self, request_id: str, team: TeamContext, chat_body: dict[str, Any], planned_models: list[ModelConfig]
     ) -> Reservation:
         prompt_tokens = estimate_prompt_tokens(chat_body)
-        completion_tokens = int(
-            chat_body.get("max_completion_tokens") or chat_body.get("max_tokens") or self._default_completion_tokens
+        requested_tokens = chat_body.get("max_completion_tokens") or chat_body.get("max_tokens")
+        # A huge max_tokens would lock the team's whole budget until it settles, so cap the hold.
+        completion_tokens = min(
+            requested_tokens or self._default_completion_tokens, self._max_reserved_completion_tokens
         )
         # Fallback may end on any planned model, so reserve at the most expensive one's price.
         worst_case_micro_inr = max(

@@ -88,6 +88,18 @@ async def test_lost_totals_are_rebuilt_from_the_ledger() -> None:
     assert ledger.lookups == 1
 
 
+async def test_settling_a_reservation_from_before_a_rebuild_keeps_reserved_at_zero() -> None:
+    redis_client = fakeredis.FakeAsyncRedis()
+    limiter, team = UsageLimiter(redis_client, FakeLedger(MonthSpend(0, 0)), 300), make_team(token_budget=100)  # type: ignore[arg-type]
+    old_reservation = await limiter.reserve("r1", team, 60, 0)
+    totals_key = f"budget:{team.team_id}:{old_reservation.month}:totals"
+    await redis_client.delete(totals_key)
+    await limiter.reserve("r2", team, 10, 0)  # rebuilds the totals
+    limiter.settle_in_background(old_reservation, 5, 0)
+    await limiter.wait_for_settlements()
+    assert int(await redis_client.hget(totals_key, "reserved_tokens")) == 10
+
+
 async def test_team_without_budgets_only_counts_requests() -> None:
     ledger = FakeLedger(MonthSpend(0, 0))
     limiter = make_limiter(ledger)

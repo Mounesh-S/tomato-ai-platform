@@ -24,7 +24,7 @@ class FixedWindowLimiter:
         counter_key = f"limit:{self._name}:{caller_id}:{window_number}"
         pipeline = self._redis_client.pipeline(transaction=True)
         pipeline.incr(counter_key)
-        pipeline.expire(counter_key, self._window_s)
+        pipeline.expire(counter_key, self._window_s, nx=True)
         call_count, _ = await pipeline.execute()
         retry_after_s = (window_number + 1) * self._window_s - now_s
         return LimitCheck(allowed=call_count <= self._max_calls, retry_after_s=retry_after_s)

@@ -26,7 +26,7 @@ async def relay_as_sse(
     client_wants_usage: bool,
     on_stream_end: StreamEndCallback,
 ) -> AsyncIterator[bytes]:
-    provider_usage: object = None
+    provider_usage: object = first_chunk.get("usage")
     answer_characters = 0
     try:
         chunk = first_chunk
