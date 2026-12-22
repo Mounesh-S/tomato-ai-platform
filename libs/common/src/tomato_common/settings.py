@@ -1,7 +1,16 @@
 from functools import lru_cache
+from typing import TypedDict
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class PostgresConnectArgs(TypedDict):
+    host: str
+    port: int
+    database: str
+    user: str
+    password: str
 
 
 class Settings(BaseSettings):
@@ -17,6 +26,15 @@ class Settings(BaseSettings):
     redis_port: int = 6379
     redis_user: str = "app"
     redis_password: SecretStr = SecretStr("")
+
+    def postgres_connect_args(self) -> PostgresConnectArgs:
+        return PostgresConnectArgs(
+            host=self.db_host,
+            port=self.db_port,
+            database=self.db_name,
+            user=self.db_user,
+            password=self.db_password.get_secret_value(),
+        )
 
 
 @lru_cache

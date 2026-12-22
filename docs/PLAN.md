@@ -183,10 +183,10 @@ Speed tricks: uvicorn + uvloop, several workers, `orjson`, one shared `httpx` cl
 ## 6. Data model (Postgres)
 
 ```
-teams(id, name, token_budget, budget_paise, created_at)
-api_keys(id, team_id, key_hash, prefix, rpm, revoked_at)
+teams(id, name, token_budget, budget_paise, blocked_topics[], created_at)
+api_keys(id, team_id, key_hash, prefix, rpm, created_at, revoked_at)
 routes(id, team_id, name, strategy, candidates[], timeout_ms, max_retries,
-       cache_enabled, cache_threshold, cache_ttl_s, blocked_topics[])
+       cache_enabled, cache_threshold, cache_ttl_s)
 config_version(id, version)                       -- bumped on every change, polled by gateways
 prompts(id, team_id, name)  prompt_versions(id, prompt_id, version, template, variables, model, params)
 prompt_labels(prompt_id, label, version_id)

@@ -6,7 +6,7 @@ x-python-service: &python-service
     DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
     REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
   depends_on:
-    postgres: { condition: service_healthy }
+    migrate: { condition: service_completed_successfully }
     redis: { condition: service_healthy }
   networks: [edge, backend]
   read_only: true
@@ -63,6 +63,26 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # Runs once before the services start; the only container that gets the owner login.
+  migrate:
+    build:
+      context: .
+      dockerfile: infra/python-service.Dockerfile
+      args: { PACKAGE: tomato-common }
+    command: ["python", "-m", "tomato_common.migrate"]
+    environment:
+      DB_NAME: ${POSTGRES_DB:?set POSTGRES_DB in .env}
+      DB_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [backend]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
 
   gateway:
     <<: *python-service

@@ -5,6 +5,7 @@ Owner's rule: **code must be very structured, generic and efficient; comments on
 ## Structured
 - One responsibility per module. Gateway steps (auth, limits, guardrails, cache, routing, providers, accounting, tracing) each live in their own module.
 - Shared logic lives in `libs/common`. Never copy code between services.
+- Names say what the thing is or does: `apply_pending_migrations`, `postgres_pool`, `is_healthy`. No short or vague names (`res`, `conn`, `m`, `data`, `handle`).
 - Typed everywhere: type hints, Pydantic models for request/response, dataclasses for internal data.
 - Config (models, prices, providers, defaults) lives in `config/` or env, never hard-coded in logic.
 
