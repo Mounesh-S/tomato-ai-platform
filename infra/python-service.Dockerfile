@@ -11,6 +11,7 @@ COPY libs/common/pyproject.toml libs/common/
 COPY services/gateway/pyproject.toml services/gateway/
 COPY services/control-plane/pyproject.toml services/control-plane/
 COPY services/trace-worker/pyproject.toml services/trace-worker/
+COPY services/eval-runner/pyproject.toml services/eval-runner/
 RUN --mount=from=uv,source=/uv,target=/bin/uv \
     uv sync --frozen --no-dev --no-install-workspace --package ${PACKAGE}
 

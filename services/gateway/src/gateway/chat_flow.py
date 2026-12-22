@@ -106,7 +106,7 @@ class ChatCompletionFlow:
             )
         self._save_to_cache(prepared, cache_lookup, completion)
         self._gateway.trace_publisher.publish(self._trace.finish(TraceStatus.OK, 200))
-        headers = tomato_headers(self._trace.request_id, self._trace.execution_report, reservation, cache_lookup)
+        headers = answer_headers(self._trace, reservation, cache_lookup)
         return answer_response(completion, prepared, headers)
 
     def _cached_response(
@@ -115,7 +115,7 @@ class ChatCompletionFlow:
         self._trace.mark_response_started()
         self._gateway.trace_publisher.publish(self._trace.finish(TraceStatus.OK, 200))
         answer = {**cached_answer, "id": f"chatcmpl-{self._trace.request_id}", "created": int(time.time())}
-        headers = tomato_headers(self._trace.request_id, self._trace.execution_report, reservation, cache_lookup)
+        headers = answer_headers(self._trace, reservation, cache_lookup)
         return answer_response(answer, prepared, headers)
 
     def _save_to_cache(self, prepared: PreparedChat, cache_lookup: CacheLookup | None, answer: ChatBody) -> None:
@@ -279,6 +279,14 @@ def streamed_answer(stream_summary: StreamSummary, report: ExecutionReport, firs
             }
         ],
         "usage": stream_summary.provider_usage,
+    }
+
+
+def answer_headers(trace: RequestTrace, reservation: Reservation, cache_lookup: CacheLookup | None) -> dict[str, str]:
+    # A whole answer's cost is known before it is sent; a stream's is only known at its end.
+    return {
+        **tomato_headers(trace.request_id, trace.execution_report, reservation, cache_lookup),
+        "X-Tomato-Cost-Micro-Inr": str(trace.cost_micro_inr),
     }
 
 

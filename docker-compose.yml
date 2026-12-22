@@ -122,6 +122,19 @@ services:
     networks: [backend]
     mem_limit: 256m
 
+  # Runs queued evals by calling the gateway on the internal network, like any app would.
+  eval-runner:
+    <<: *python-service
+    build:
+      context: .
+      dockerfile: infra/python-service.Dockerfile
+      args: { PACKAGE: tomato-eval-runner, APP: "eval_runner.main:app" }
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      gateway: { condition: service_healthy }
+    networks: [backend]
+    mem_limit: 256m
+
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped

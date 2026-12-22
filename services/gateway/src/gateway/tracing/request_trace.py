@@ -40,6 +40,10 @@ class RequestTrace:
         self._prompt_version: int | None = None
         self._cached_model_id: str | None = None
 
+    @property
+    def cost_micro_inr(self) -> int:
+        return self._cost_micro_inr
+
     def describe_request(self, requested_model: str, stream: bool, route: RoutePolicy) -> None:
         self._requested_model = requested_model
         self._stream = stream

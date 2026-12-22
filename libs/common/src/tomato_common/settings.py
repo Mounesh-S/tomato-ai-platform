@@ -66,6 +66,12 @@ class Settings(BaseSettings):
     embedding_model_dir: Path = Path("/app/models")
     embedding_threads: int = 2
 
+    gateway_internal_url: str = "http://gateway:8000"
+    eval_concurrency: int = 4
+    eval_call_timeout_s: float = 90.0
+    eval_poll_interval_s: float = 1.0
+    eval_runner_rpm: int = 600
+
     def postgres_connect_args(self) -> PostgresConnectArgs:
         return PostgresConnectArgs(
             host=self.db_host,
