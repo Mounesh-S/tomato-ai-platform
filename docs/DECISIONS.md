@@ -1,0 +1,28 @@
+# Tomato AI Platform — Decisions
+
+We decide one item at a time. No code until all are decided.
+
+## Submission rules (from the hackathon form)
+- Deadline: Sun 27 Dec 2026, 11:59 PM IST. Links lock once submitted.
+- Public GitHub repo, created after 21 Dec 2026 12 AM, with commits across the 5 days.
+- No secrets in the repo or its history.
+- Live link required: works in incognito, runs without us, stays up until 31 Jan 2027.
+- README.md: setup, .env.example, test logins, feature status, AI usage log.
+- ARCHITECTURE.md: diagram, data model, trade-offs.
+- Required endpoints and tool names kept exactly.
+- "What you built" in 3 lines (max 600 chars); an AI interview starts from it.
+
+| # | Decision | Status | Choice |
+|---|----------|--------|--------|
+| 1 | Gateway language | decided | Python (FastAPI, async) |
+| 2 | Control plane language | decided | Python (FastAPI), separate service, shared code in a common folder |
+| 3 | Admin UI | decided | React + Vite, static files, calls control plane API |
+| 4 | Main database | decided | Postgres |
+| 5 | Semantic cache store + embedding model | decided | pgvector in Postgres (team_id filter, TTL column); local small embedding model (bge-small via fastembed) |
+| 6 | Queue for traces | decided | Redis Streams (same Redis as rate limits), consumer group worker |
+| 7 | Trace store | changed after review | Postgres (traces table partitioned by day), behind a TraceWriter interface so ClickHouse can come back later |
+| 8 | Real LLM providers (2+) | decided | OpenAI, Anthropic, Gemini, Groq + a mock provider (OpenAI + Groq first, Anthropic + Gemini on day 3; Gemini gets a quirks layer). Extensible: one adapter interface; any OpenAI-compatible provider added by config only (name, base_url, key, models, prices) |
+| 9 | Eval runner design | decided | Background worker (jobs via Redis). Scoring per dataset: exact match, JSON field match, or AI judge (1-5). Report: accuracy, p50/p95 latency, ₹ cost per prompt version × model |
+| 10 | Refund agent design | decided | Plain async Python tool loop, OpenAI SDK pointed at gateway. Stateless (chat state in Redis), orders in Postgres, idempotent refund tool, human approval above ₹5,000, max 6 steps |
+| 11 | Where it runs (public deploy for their tests) | decided (for now) | Run locally with Docker Compose on day 1, deploy the skeleton to Azure for Students (one B2s VM) on day 2, redeploy daily |
+| 12 | Repo layout | decided | One repo: services/{gateway,control-plane,trace-worker,eval-runner}, apps/{refund-agent,admin-ui}, libs/common, one docker-compose.yml at root |
