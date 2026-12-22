@@ -26,3 +26,5 @@ We decide one item at a time. No code until all are decided.
 | 10 | Refund agent design | decided | Plain async Python tool loop, OpenAI SDK pointed at gateway. Stateless (chat state in Redis), orders in Postgres, idempotent refund tool, human approval above ₹5,000, max 6 steps |
 | 11 | Where it runs (public deploy for their tests) | decided (for now) | Run locally with Docker Compose on day 1, deploy the skeleton to Azure for Students (one B2s VM) on day 2, redeploy daily |
 | 12 | Repo layout | decided | One repo: services/{gateway,control-plane,trace-worker,eval-runner}, apps/{refund-agent,admin-ui}, libs/common, one docker-compose.yml at root |
+| 13 | Connection pooling (PgBouncer) | decided | Not now: few services, small asyncpg pools, gateway hot path avoids Postgres. Add PgBouncer when running many gateway replicas (needs asyncpg prepared-statement settings) |
+| 14 | Security baseline | decided | Least privilege everywhere: Postgres/Redis on an internal network with no host ports, passwords on both, limited app DB role, non-root containers, Caddy exposes only the needed paths |
