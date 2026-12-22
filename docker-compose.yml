@@ -1,10 +1,14 @@
+x-app-environment: &app-environment
+  DB_NAME: ${POSTGRES_DB:?set POSTGRES_DB in .env}
+  DB_USER: ${APP_DB_USER:?set APP_DB_USER in .env}
+  DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
+  REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+  TOMATO_EVAL_HOOKS: ${TOMATO_EVAL_HOOKS:-0}
+  TOMATO_ENABLE_MOCK: ${TOMATO_ENABLE_MOCK:-0}
+
 x-python-service: &python-service
   restart: unless-stopped
-  environment:
-    DB_NAME: ${POSTGRES_DB:?set POSTGRES_DB in .env}
-    DB_USER: ${APP_DB_USER:?set APP_DB_USER in .env}
-    DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
-    REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+  environment: *app-environment
   depends_on:
     migrate: { condition: service_completed_successfully }
     redis: { condition: service_healthy }
@@ -90,6 +94,13 @@ services:
       context: .
       dockerfile: infra/python-service.Dockerfile
       args: { PACKAGE: tomato-gateway, APP: "gateway.main:app" }
+    # Only the gateway calls providers, so only it gets their keys.
+    environment:
+      <<: *app-environment
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
 
   control-plane:
     <<: *python-service

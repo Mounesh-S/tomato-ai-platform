@@ -24,6 +24,14 @@
 		reverse_proxy gateway:8000
 	}
 
+	handle /api/eval/providers {
+		header {
+			Cache-Control no-store
+			defer
+		}
+		reverse_proxy gateway:8000
+	}
+
 	handle /api/* {
 		header {
 			Cache-Control no-store

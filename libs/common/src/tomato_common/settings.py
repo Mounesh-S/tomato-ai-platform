@@ -1,7 +1,8 @@
 from functools import lru_cache
+from pathlib import Path
 from typing import TypedDict
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -26,6 +27,18 @@ class Settings(BaseSettings):
     redis_port: int = 6379
     redis_user: str = "app"
     redis_password: SecretStr = SecretStr("")
+
+    providers_file: Path = Path("/app/config/providers.yaml")
+    eval_hooks_enabled: bool = Field(default=False, validation_alias="TOMATO_EVAL_HOOKS")
+    mock_providers_enabled: bool = Field(default=False, validation_alias="TOMATO_ENABLE_MOCK")
+    mock_latency_ms: int = 50
+
+    default_rpm: int = 600
+    default_route_strategy: str = "cheapest"
+    default_route_timeout_ms: int = 30_000
+    default_route_max_retries: int = 2
+    default_cache_threshold: float = 0.92
+    default_cache_ttl_s: int = 3600
 
     def postgres_connect_args(self) -> PostgresConnectArgs:
         return PostgresConnectArgs(

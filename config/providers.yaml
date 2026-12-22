@@ -1,0 +1,32 @@
+# Prices: USD per 1M tokens, from each provider's pricing page on 2026-12-22.
+# A provider is enabled when its key env var is set; mocks only when no real provider has a key.
+usd_to_inr: 88.0
+
+providers:
+  openai:
+    kind: openai_compatible
+    base_url: https://api.openai.com/v1
+    api_key_env: OPENAI_API_KEY
+  groq:
+    kind: openai_compatible
+    base_url: https://api.groq.com/openai/v1
+    api_key_env: GROQ_API_KEY
+    unsupported_params: [logprobs, top_logprobs, logit_bias, n]
+  gemini:
+    kind: openai_compatible
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai
+    api_key_env: GEMINI_API_KEY
+  mock-alpha:
+    kind: mock
+  mock-beta:
+    kind: mock
+
+models:
+  - {id: gpt-6-luna, provider: openai, input_usd_per_million: 0.10, output_usd_per_million: 0.50, quality_score: 60}
+  - {id: gpt-6-sol, provider: openai, input_usd_per_million: 2.00, output_usd_per_million: 10.00, quality_score: 90}
+  - {id: groq/gpt-oss-20b, upstream_id: openai/gpt-oss-20b, provider: groq, input_usd_per_million: 0.17, output_usd_per_million: 0.36, quality_score: 55}
+  - {id: groq/gpt-oss-120b, upstream_id: openai/gpt-oss-120b, provider: groq, input_usd_per_million: 0.33, output_usd_per_million: 0.71, quality_score: 70}
+  - {id: gemini-3.5-flash-lite, provider: gemini, input_usd_per_million: 0.30, output_usd_per_million: 2.50, quality_score: 65}
+  - {id: gemini-helium, provider: gemini, input_usd_per_million: 1.50, output_usd_per_million: 7.50, quality_score: 85}
+  - {id: mock-small, provider: mock-alpha, input_usd_per_million: 0.05, output_usd_per_million: 0.10, quality_score: 10}
+  - {id: mock-large, provider: mock-beta, input_usd_per_million: 1.00, output_usd_per_million: 2.00, quality_score: 20}

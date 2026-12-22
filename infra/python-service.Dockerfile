@@ -15,6 +15,7 @@ RUN --mount=from=uv,source=/uv,target=/bin/uv \
 
 COPY libs libs
 COPY services services
+COPY config config
 RUN --mount=from=uv,source=/uv,target=/bin/uv \
     uv sync --frozen --no-dev --package ${PACKAGE}
 
