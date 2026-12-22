@@ -12,6 +12,7 @@ members = [
     "tomato-common",
     "tomato-control-plane",
     "tomato-gateway",
+    "tomato-trace-worker",
 ]
 
 [[package]]
@@ -1184,6 +1185,7 @@ dependencies = [
     { name = "tomato-common" },
     { name = "tomato-control-plane" },
     { name = "tomato-gateway" },
+    { name = "tomato-trace-worker" },
 ]
 
 [package.dev-dependencies]
@@ -1203,6 +1205,7 @@ requires-dist = [
     { name = "tomato-common", editable = "libs/common" },
     { name = "tomato-control-plane", editable = "services/control-plane" },
     { name = "tomato-gateway", editable = "services/gateway" },
+    { name = "tomato-trace-worker", editable = "services/trace-worker" },
 ]
 
 [package.metadata.requires-dev]
@@ -1224,6 +1227,7 @@ source = { editable = "libs/common" }
 dependencies = [
     { name = "asyncpg" },
     { name = "fastapi" },
+    { name = "orjson" },
     { name = "pydantic-settings" },
     { name = "pyyaml" },
     { name = "redis" },
@@ -1234,6 +1238,7 @@ dependencies = [
 requires-dist = [
     { name = "asyncpg", specifier = ">=0.30" },
     { name = "fastapi", specifier = ">=0.115" },
+    { name = "orjson", specifier = ">=3.10" },
     { name = "pydantic-settings", specifier = ">=2.6" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "redis", specifier = ">=5.2" },
@@ -1267,6 +1272,17 @@ requires-dist = [
     { name = "orjson", specifier = ">=3.10" },
     { name = "tomato-common", editable = "libs/common" },
 ]
+
+[[package]]
+name = "tomato-trace-worker"
+version = "0.1.0"
+source = { editable = "services/trace-worker" }
+dependencies = [
+    { name = "tomato-common" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "tomato-common", editable = "libs/common" }]
 
 [[package]]
 name = "truststore"

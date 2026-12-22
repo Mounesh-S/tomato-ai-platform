@@ -89,11 +89,14 @@ class FallbackExecutor:
         planned_models: list[ModelConfig],
         route: RoutePolicy,
         chaos_providers: frozenset[str],
-    ) -> tuple[ChatBody, ExecutionReport]:
+        report: ExecutionReport,
+    ) -> ChatBody:
         async def call_complete(adapter: ProviderAdapter, model: ModelConfig, timeout_s: float) -> ChatBody:
             return await adapter.complete(chat_body, model, timeout_s)
 
-        return await self._try_in_order(planned_models, route, chaos_providers, call_complete, LatencyKind.FULL_ANSWER)
+        return await self._try_in_order(
+            planned_models, route, chaos_providers, call_complete, LatencyKind.FULL_ANSWER, report
+        )
 
     async def start_stream(
         self,
@@ -101,7 +104,8 @@ class FallbackExecutor:
         planned_models: list[ModelConfig],
         route: RoutePolicy,
         chaos_providers: frozenset[str],
-    ) -> tuple[StreamStart, ExecutionReport]:
+        report: ExecutionReport,
+    ) -> StreamStart:
         # Falling back is only possible until the first chunk arrives; after that we are committed.
         async def call_stream(adapter: ProviderAdapter, model: ModelConfig, timeout_s: float) -> StreamStart:
             chunk_stream = adapter.stream(chat_body, model, timeout_s)
@@ -119,7 +123,9 @@ class FallbackExecutor:
                 raise
             return first_chunk, chunk_stream
 
-        return await self._try_in_order(planned_models, route, chaos_providers, call_stream, LatencyKind.FIRST_CHUNK)
+        return await self._try_in_order(
+            planned_models, route, chaos_providers, call_stream, LatencyKind.FIRST_CHUNK, report
+        )
 
     async def _try_in_order[CallResult](
         self,
@@ -128,8 +134,9 @@ class FallbackExecutor:
         chaos_providers: frozenset[str],
         provider_call: Callable[[ProviderAdapter, ModelConfig, float], Awaitable[CallResult]],
         latency_kind: LatencyKind,
-    ) -> tuple[CallResult, ExecutionReport]:
-        report = ExecutionReport()
+        report: ExecutionReport,
+    ) -> CallResult:
+        # The caller owns the report, so attempts are kept even when every provider fails.
         if not planned_models:
             raise GatewayError(503, "no_provider_available", "No enabled provider can serve this request")
         deadline = time.monotonic() + self._request_deadline_s
@@ -152,7 +159,7 @@ class FallbackExecutor:
 
             outcome = await self._try_model(model, permit, route, deadline, provider_call, latency_kind, report)
             if not isinstance(outcome, ModelFailure):
-                return outcome, report
+                return outcome
             if outcome.skip_whole_provider:
                 failed_providers.add(model.provider)
 

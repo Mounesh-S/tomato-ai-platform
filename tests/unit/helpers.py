@@ -1,7 +1,8 @@
+import uuid
 from collections import deque
 
 from gateway.providers.base import ChatBody, ChunkStream, ProviderError
-from gateway.team_lookup import RoutePolicy
+from gateway.team_lookup import RoutePolicy, TeamContext
 from tomato_common.provider_catalog import ModelConfig
 
 
@@ -24,6 +25,19 @@ def make_route(
         candidate_models=candidate_models,
         timeout_s=timeout_s,
         max_retries=max_retries,
+    )
+
+
+def make_team(rpm: int = 100, token_budget: int | None = None, budget_paise: int | None = None) -> TeamContext:
+    return TeamContext(
+        team_id=uuid.uuid4(),
+        team_name="support",
+        api_key_id=uuid.uuid4(),
+        rpm=rpm,
+        token_budget=token_budget,
+        budget_paise=budget_paise,
+        blocked_topics=(),
+        routes={},
     )
 
 

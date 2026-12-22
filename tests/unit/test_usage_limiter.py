@@ -7,7 +7,7 @@ import pytest
 from gateway.errors import GatewayError
 from gateway.limits.usage_ledger import MonthSpend
 from gateway.limits.usage_limiter import UsageLimiter
-from gateway.team_lookup import TeamContext
+from tests.unit.helpers import make_team
 
 
 class FakeLedger:
@@ -18,19 +18,6 @@ class FakeLedger:
     async def team_spend_since(self, team_id: uuid.UUID, month_start: datetime.datetime) -> MonthSpend:
         self.lookups += 1
         return self.month_spend
-
-
-def make_team(rpm: int = 100, token_budget: int | None = None, budget_paise: int | None = None) -> TeamContext:
-    return TeamContext(
-        team_id=uuid.uuid4(),
-        team_name="support",
-        api_key_id=uuid.uuid4(),
-        rpm=rpm,
-        token_budget=token_budget,
-        budget_paise=budget_paise,
-        blocked_topics=(),
-        routes={},
-    )
 
 
 def make_limiter(ledger: FakeLedger | None = None) -> UsageLimiter:

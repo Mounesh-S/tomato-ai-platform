@@ -53,3 +53,4 @@ uv run pytest tests/contract      # the judges' contract, against the running st
 | 2026-12-21 | Codex, Gemini CLI, Claude Sonnet | Independent reviews of the plan ([docs/REVIEW.md](docs/REVIEW.md)) |
 | 2026-12-22 | Claude Code | Built tasks 3–15 step by step (gateway, keys, streaming, routing, fallback, breaker, tests); I reviewed each task before committing |
 | 2026-12-22 | External AI reviewer | Audits after each task; findings checked and fixed |
+| 2026-12-22 | Claude Code | Built task 16 (Azure deploy), 17 (budgets, rate limits) and 18 (trace pipeline); I reviewed each before committing |

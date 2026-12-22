@@ -1,4 +1,6 @@
 from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass
+from enum import StrEnum
 from typing import Any
 
 import orjson
@@ -8,8 +10,23 @@ from gateway.providers.base import ChatBody, ChunkStream, ProviderError
 
 SSE_DONE = b"data: [DONE]\n\n"
 
-# Called once when a stream ends (finished, failed or client gone): provider usage, answer characters.
-StreamEndCallback = Callable[[object, int], None]
+
+class StreamOutcome(StrEnum):
+    COMPLETED = "completed"
+    PROVIDER_ERROR = "provider_error"
+    CLIENT_GONE = "client_gone"
+
+
+@dataclass(frozen=True, slots=True)
+class StreamSummary:
+    outcome: StreamOutcome
+    provider_usage: object
+    answer_characters: int
+    error_message: str | None = None
+
+
+# Called once when a stream ends, however it ends.
+StreamEndCallback = Callable[[StreamSummary], None]
 
 
 def encode_sse_event(payload: dict[str, Any]) -> bytes:
@@ -28,6 +45,7 @@ async def relay_as_sse(
 ) -> AsyncIterator[bytes]:
     provider_usage: object = first_chunk.get("usage")
     answer_characters = 0
+    outcome, error_message = StreamOutcome.CLIENT_GONE, None
     try:
         chunk = first_chunk
         yield encode_sse_event(chunk)
@@ -39,11 +57,13 @@ async def relay_as_sse(
             if is_usage_only(chunk) and not client_wants_usage:
                 continue
             yield encode_sse_event(chunk)
+        outcome = StreamOutcome.COMPLETED
         yield SSE_DONE
     except ProviderError as error:
+        outcome, error_message = StreamOutcome.PROVIDER_ERROR, str(error)
         # Headers are already sent, so a failure mid-stream can only be reported inside the stream.
         yield encode_sse_event({"error": {"type": "provider_error", "message": str(error), "code": "provider_error"}})
         yield SSE_DONE
     finally:
         await remaining_chunks.aclose()
-        on_stream_end(provider_usage, answer_characters)
+        on_stream_end(StreamSummary(outcome, provider_usage, answer_characters, error_message))

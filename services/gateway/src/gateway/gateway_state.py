@@ -15,6 +15,7 @@ from gateway.routing.fallback_executor import FallbackExecutor
 from gateway.routing.latency import LatencyTracker
 from gateway.routing.route_planner import RoutePlanner
 from gateway.team_lookup import TeamLookup
+from gateway.tracing.trace_publisher import TracePublisher
 from tomato_common.connections import Connections
 from tomato_common.provider_catalog import ProviderCatalog, get_provider_catalog
 from tomato_common.settings import get_settings
@@ -27,6 +28,7 @@ class GatewayState:
     route_planner: RoutePlanner
     fallback_executor: FallbackExecutor
     usage_accounting: UsageAccounting
+    trace_publisher: TracePublisher
     provider_adapters: dict[str, ProviderAdapter]
     chaos_header_enabled: bool
 
@@ -53,6 +55,7 @@ async def set_up_gateway(app: FastAPI, connections: Connections) -> AsyncIterato
     )
     usage_ledger = UsageLedger(connections.postgres_pool)
     usage_limiter = UsageLimiter(connections.redis_client, usage_ledger, settings.reservation_ttl_s)
+    trace_publisher = TracePublisher(connections.redis_client)
     app.state.gateway = GatewayState(
         provider_catalog=provider_catalog,
         team_lookup=team_lookup,
@@ -71,6 +74,7 @@ async def set_up_gateway(app: FastAPI, connections: Connections) -> AsyncIterato
             settings.default_reserved_completion_tokens,
             settings.max_reserved_completion_tokens,
         ),
+        trace_publisher=trace_publisher,
         provider_adapters=provider_adapters,
         chaos_header_enabled=settings.chaos_header_enabled,
     )
@@ -78,9 +82,11 @@ async def set_up_gateway(app: FastAPI, connections: Connections) -> AsyncIterato
         await config_watcher.start()
         await circuit_breaker.start()
         usage_ledger.start()
+        trace_publisher.start()
         yield
     finally:
         await usage_limiter.wait_for_settlements()
+        await trace_publisher.stop()
         await usage_ledger.stop()
         await circuit_breaker.stop()
         await config_watcher.stop()

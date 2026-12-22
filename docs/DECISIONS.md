@@ -20,7 +20,7 @@ We decide one item at a time. No code until all are decided.
 | 4 | Main database | decided | Postgres |
 | 5 | Semantic cache store + embedding model | decided | pgvector in Postgres (team_id filter, TTL column); local small embedding model (bge-small via fastembed) |
 | 6 | Queue for traces | decided | Redis Streams (same Redis as rate limits), consumer group worker |
-| 7 | Trace store | changed after review | Postgres (traces table partitioned by day), behind a TraceWriter interface so ClickHouse can come back later |
+| 7 | Trace store | changed while building | Postgres, one plain `traces` table with a time index, behind a TraceWriter interface so ClickHouse can come back later. Not partitioned yet: daily partitions need a scheduled job with schema rights, which the app role must not have; add it when volume needs it |
 | 8 | Real LLM providers (2+) | decided | OpenAI, Anthropic, Gemini, Groq + a mock provider (OpenAI + Groq first, Anthropic + Gemini on day 3; Gemini gets a quirks layer). Extensible: one adapter interface; any OpenAI-compatible provider added by config only (name, base_url, key, models, prices) |
 | 9 | Eval runner design | decided | Background worker (jobs via Redis). Scoring per dataset: exact match, JSON field match, or AI judge (1-5). Report: accuracy, p50/p95 latency, ₹ cost per prompt version × model |
 | 10 | Refund agent design | decided | Plain async Python tool loop, OpenAI SDK pointed at gateway. Stateless (chat state in Redis), orders in Postgres, idempotent refund tool, human approval above ₹5,000, max 6 steps |

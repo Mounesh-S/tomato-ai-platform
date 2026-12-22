@@ -2,7 +2,7 @@
 name = "tomato-ai-platform"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["tomato-common", "tomato-gateway", "tomato-control-plane"]
+dependencies = ["tomato-common", "tomato-gateway", "tomato-control-plane", "tomato-trace-worker"]
 
 [dependency-groups]
 dev = ["ruff>=0.8", "mypy>=1.13", "asyncpg-stubs>=0.30", "types-pyyaml>=6.0", "pytest>=8.3", "pytest-asyncio>=0.24", "fakeredis[lua]>=2.26", "openai>=1.60"]
@@ -11,12 +11,13 @@ dev = ["ruff>=0.8", "mypy>=1.13", "asyncpg-stubs>=0.30", "types-pyyaml>=6.0", "p
 package = false
 
 [tool.uv.workspace]
-members = ["libs/common", "services/gateway", "services/control-plane"]
+members = ["libs/common", "services/gateway", "services/control-plane", "services/trace-worker"]
 
 [tool.uv.sources]
 tomato-common = { workspace = true }
 tomato-gateway = { workspace = true }
 tomato-control-plane = { workspace = true }
+tomato-trace-worker = { workspace = true }
 
 [tool.ruff]
 line-length = 120
@@ -29,13 +30,13 @@ select = ["E", "W", "F", "I", "N", "B", "UP", "S", "ASYNC", "SIM", "C4", "RUF", 
 "tests/**" = ["S101", "S105", "S106"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["tomato_common", "gateway", "control_plane"]
+known-first-party = ["tomato_common", "gateway", "control_plane", "trace_worker"]
 
 [tool.mypy]
 strict = true
 python_version = "3.12"
 plugins = ["pydantic.mypy"]
-mypy_path = ["libs/common/src", "services/gateway/src", "services/control-plane/src"]
+mypy_path = ["libs/common/src", "services/gateway/src", "services/control-plane/src", "services/trace-worker/src"]
 explicit_package_bases = true
 
 [tool.pytest.ini_options]

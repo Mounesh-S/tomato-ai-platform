@@ -149,7 +149,7 @@ Speed tricks: uvicorn + uvloop, several workers, `orjson`, one shared `httpx` cl
 - **Report**: accuracy, p50/p95 latency, total ₹, failures — with a "Promote" button.
 
 ### M7 — Observability
-- Postgres table `traces` (partitioned by day), one row per request **including rejected, blocked, failed and cancelled ones**: time, request_id, team, key, route, strategy, requested model, final provider + model, attempts (JSON list), fallback, cache_hit, status, error type, tokens, usage_estimated, ₹, latency, gateway overhead, time to first token, prompt version, PII count, stream, agent session id.
+- Postgres table `traces` (one table, time index), one row per authenticated request **including rejected, blocked, failed and cancelled ones** (requests with no valid key are not traced, so bots can't fill the table): time, request_id, team, key, route, strategy, requested model, final provider + model, attempts (JSON list), fallback, cache_hit, status, error type, tokens, usage_estimated, ₹, latency, gateway overhead, time to first token, prompt version, PII count, stream, agent session id.
 - Dashboard (Postgres `percentile_cont`): p50/p95 latency, error rate, spend by team, cache hit rate, fallback rate, provider health.
 - Trace list with filters (team, session, status) and a detail view of every attempt.
 

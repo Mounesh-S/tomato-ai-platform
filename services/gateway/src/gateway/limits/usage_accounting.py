@@ -41,7 +41,7 @@ class UsageAccounting:
             request_id, team, prompt_tokens + completion_tokens, worst_case_micro_inr
         )
 
-    def settle(self, reservation: Reservation, model: ModelConfig, token_usage: TokenUsage) -> None:
+    def settle(self, reservation: Reservation, model: ModelConfig, token_usage: TokenUsage) -> int:
         cost_micro_inr = model.cost_micro_inr(
             token_usage.prompt_tokens, token_usage.completion_tokens, self._usd_to_inr
         )
@@ -60,6 +60,7 @@ class UsageAccounting:
                 usage_estimated=token_usage.estimated,
             )
         )
+        return cost_micro_inr
 
     def release(self, reservation: Reservation) -> None:
         self._usage_limiter.release(reservation)
