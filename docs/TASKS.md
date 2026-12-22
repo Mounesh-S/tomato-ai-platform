@@ -27,7 +27,7 @@ One task at a time. For each task:
 | 15 | Tests + GitHub check | proving it works | Add tests and CI | done |
 
 | 16 | Live on Azure: VM, Caddy HTTPS, incognito check | deploying safely | Deploy to Azure | done |
-| 17 | Budgets (tokens + ₹) and RPM per key, clear 429s, usage ledger (M3) | atomic limits in Redis | Add budgets and rate limits | todo |
+| 17 | Budgets (tokens + ₹) and RPM per key, clear 429s, usage ledger (M3) | atomic limits in Redis | Add budgets and rate limits | done |
 | 18 | Traces: queue → Redis Streams → trace worker → Postgres (M7) | async pipelines | Add async trace pipeline | todo |
 | 19 | Guardrails: PII redaction + restore, blocked topics, JSON schema repair (M5) | safe LLM input/output | Add guardrails | todo |
 | 20 | Cache: exact (Redis) + semantic (pgvector), hit rate (M4) | embeddings, similarity | Add exact and semantic cache | todo |

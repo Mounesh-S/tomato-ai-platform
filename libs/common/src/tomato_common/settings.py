@@ -50,6 +50,9 @@ class Settings(BaseSettings):
 
     default_rpm: int = 600
     eval_team_limit_per_hour: int = 200
+    # Worst-case completion size reserved against budgets when a request sets no max_tokens.
+    default_reserved_completion_tokens: int = 1024
+    reservation_ttl_s: int = 300
     default_route_strategy: str = "cheapest"
     default_route_timeout_ms: int = 30_000
     default_route_max_retries: int = 2

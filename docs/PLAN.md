@@ -116,7 +116,8 @@ Speed tricks: uvicorn + uvloop, several workers, `orjson`, one shared `httpx` cl
 ### M3 — Budgets and rate limits
 - Per team: monthly **token** and **₹** budgets (UTC month). Per key: **RPM**.
 - Money is stored as **integer paise**. ₹ = tokens × model price (input/output separately) × fixed USD→INR rate from config.
-- **Reserve worst case** (`max_tokens` × price) per attempt, in the same Lua call as the rate limit. Each reservation has an ID and a TTL, so a crash or disconnect releases it.
+- **Reserve worst case** (`max_tokens` × the dearest planned model's price), in the same Lua call as the rate limit. Each reservation has an ID and a TTL, so a crash or disconnect releases it.
+- A request may **start while spent + in-flight reservations < budget** (so a small budget still allows its first request); overshoot is at most one request's real cost.
 - **Settle** with the provider's real `usage`. If a stream ends without usage → estimate with a tokenizer, mark it `estimated` in the trace. Never record 0.
 - Clear 429, OpenAI-style: `{"error":{"type":"rate_limit_exceeded"|"budget_exceeded","message":"Team 'support' used ₹500.00 of ₹500.00 this month"}}` + `Retry-After` + `X-RateLimit-*`.
 

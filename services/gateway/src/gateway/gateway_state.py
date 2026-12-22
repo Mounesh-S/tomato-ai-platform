@@ -5,6 +5,9 @@ from dataclasses import dataclass
 from fastapi import FastAPI, Request
 
 from gateway.config_watcher import ConfigVersionWatcher
+from gateway.limits.usage_accounting import UsageAccounting
+from gateway.limits.usage_ledger import UsageLedger
+from gateway.limits.usage_limiter import UsageLimiter
 from gateway.providers.base import ProviderAdapter
 from gateway.providers.registry import build_provider_adapters
 from gateway.routing.circuit_breaker import BreakerSettings, CircuitBreaker
@@ -23,6 +26,7 @@ class GatewayState:
     team_lookup: TeamLookup
     route_planner: RoutePlanner
     fallback_executor: FallbackExecutor
+    usage_accounting: UsageAccounting
     provider_adapters: dict[str, ProviderAdapter]
     chaos_header_enabled: bool
 
@@ -47,6 +51,8 @@ async def set_up_gateway(app: FastAPI, connections: Connections) -> AsyncIterato
             open_s=settings.breaker_open_s,
         ),
     )
+    usage_ledger = UsageLedger(connections.postgres_pool)
+    usage_limiter = UsageLimiter(connections.redis_client, usage_ledger, settings.reservation_ttl_s)
     app.state.gateway = GatewayState(
         provider_catalog=provider_catalog,
         team_lookup=team_lookup,
@@ -58,14 +64,20 @@ async def set_up_gateway(app: FastAPI, connections: Connections) -> AsyncIterato
             settings.request_deadline_s,
             settings.stream_first_chunk_timeout_s,
         ),
+        usage_accounting=UsageAccounting(
+            usage_limiter, usage_ledger, provider_catalog.usd_to_inr, settings.default_reserved_completion_tokens
+        ),
         provider_adapters=provider_adapters,
         chaos_header_enabled=settings.chaos_header_enabled,
     )
     try:
         await config_watcher.start()
         await circuit_breaker.start()
+        usage_ledger.start()
         yield
     finally:
+        await usage_limiter.wait_for_settlements()
+        await usage_ledger.stop()
         await circuit_breaker.stop()
         await config_watcher.stop()
         for adapter in provider_adapters.values():

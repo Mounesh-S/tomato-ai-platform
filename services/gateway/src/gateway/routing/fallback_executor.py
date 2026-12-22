@@ -42,6 +42,12 @@ class ExecutionReport:
     attempts: list[Attempt] = field(default_factory=list)
 
     @property
+    def answering_model(self) -> ModelConfig:
+        if self.final_model is None:
+            raise RuntimeError("no model has answered this request")
+        return self.final_model
+
+    @property
     def used_fallback(self) -> bool:
         return any(attempt.outcome is not AttemptOutcome.SUCCEEDED for attempt in self.attempts)
 

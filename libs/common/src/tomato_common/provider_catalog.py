@@ -44,6 +44,13 @@ class ModelConfig(BaseModel):
     def upstream_model_id(self) -> str:
         return self.upstream_id or self.id
 
+    def cost_micro_inr(self, prompt_tokens: int, completion_tokens: int, usd_to_inr: float) -> int:
+        # Price is per million tokens, so tokens * price * rate is already in millionths of a rupee.
+        cost = (
+            prompt_tokens * self.input_usd_per_million + completion_tokens * self.output_usd_per_million
+        ) * usd_to_inr
+        return round(cost)
+
     @property
     def blended_usd_per_million(self) -> float:
         # Chat traffic is input-heavy; a 3:1 input:output blend is the usual way to rank by price.
