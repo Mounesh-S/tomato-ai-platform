@@ -1,0 +1,129 @@
+from collections.abc import AsyncIterator
+
+import httpx
+import orjson
+
+from gateway.providers.base import ChatBody, ChunkStream, ProviderError
+from tomato_common.provider_catalog import ModelConfig, ProviderConfig
+
+MAX_ERROR_MESSAGE_LENGTH = 300
+JSON_HEADERS = {"Content-Type": "application/json"}
+
+
+async def read_sse_data(lines: AsyncIterator[str]) -> AsyncIterator[str]:
+    # Some providers write "data:{...}" without the space, so strip after the colon.
+    async for line in lines:
+        if line.startswith("data:"):
+            yield line[len("data:") :].strip()
+
+
+def retry_after_seconds(headers: httpx.Headers) -> float | None:
+    try:
+        return float(headers["retry-after"])
+    except (KeyError, ValueError):
+        return None
+
+
+def provider_error_message(raw_body: bytes) -> str:
+    try:
+        error = orjson.loads(raw_body).get("error")
+        message = error.get("message") if isinstance(error, dict) else error
+    except (orjson.JSONDecodeError, AttributeError):
+        message = None
+    return str(message or raw_body.decode(errors="replace"))[:MAX_ERROR_MESSAGE_LENGTH]
+
+
+def fill_in_provider_gaps(reply: ChatBody, model: ModelConfig) -> ChatBody:
+    reply["model"] = model.id
+    groq_extras = reply.get("x_groq")
+    if not reply.get("usage") and isinstance(groq_extras, dict) and groq_extras.get("usage"):
+        reply["usage"] = groq_extras["usage"]
+    # Gemini can leave out the index of streamed tool calls; clients need it to join the pieces.
+    for choice in reply.get("choices") or []:
+        for position, tool_call in enumerate((choice.get("delta") or {}).get("tool_calls") or []):
+            tool_call.setdefault("index", position)
+    return reply
+
+
+class OpenAICompatibleProvider:
+    # Any provider that speaks OpenAI's chat format (OpenAI, Groq, Gemini) = one config entry.
+    def __init__(self, config: ProviderConfig, connect_timeout_s: float, max_connections: int) -> None:
+        self.name = config.name
+        self._unsupported_params = frozenset(config.unsupported_params)
+        self._connect_timeout_s = connect_timeout_s
+        self._http_client = httpx.AsyncClient(
+            base_url=config.base_url.rstrip("/") + "/",
+            headers={"Authorization": f"Bearer {config.api_key}"},
+            limits=httpx.Limits(max_connections=max_connections, max_keepalive_connections=max_connections),
+        )
+
+    async def complete(self, chat_body: ChatBody, model: ModelConfig, timeout_s: float) -> ChatBody:
+        provider_body = self._provider_body(chat_body, model, stream=False)
+        try:
+            response = await self._http_client.post(
+                "chat/completions",
+                content=orjson.dumps(provider_body),
+                headers=JSON_HEADERS,
+                timeout=self._timeout(timeout_s),
+            )
+        except httpx.TimeoutException as error:
+            raise ProviderError(self.name, "timed out") from error
+        except httpx.TransportError as error:
+            raise ProviderError(self.name, f"connection failed: {type(error).__name__}") from error
+        if response.is_error:
+            raise self._error_from_reply(response.status_code, response.content, response.headers)
+        try:
+            completion: ChatBody = orjson.loads(response.content)
+        except orjson.JSONDecodeError as error:
+            raise ProviderError(self.name, "reply is not valid JSON") from error
+        return fill_in_provider_gaps(completion, model)
+
+    async def stream(self, chat_body: ChatBody, model: ModelConfig, timeout_s: float) -> ChunkStream:
+        provider_body = self._provider_body(chat_body, model, stream=True)
+        try:
+            async with self._http_client.stream(
+                "POST",
+                "chat/completions",
+                content=orjson.dumps(provider_body),
+                headers=JSON_HEADERS,
+                timeout=self._timeout(timeout_s),
+            ) as response:
+                if response.is_error:
+                    raise self._error_from_reply(response.status_code, await response.aread(), response.headers)
+                async for event_data in read_sse_data(response.aiter_lines()):
+                    if event_data == "[DONE]":
+                        return
+                    yield fill_in_provider_gaps(self._parse_chunk(event_data), model)
+        except httpx.TimeoutException as error:
+            raise ProviderError(self.name, "timed out") from error
+        except httpx.TransportError as error:
+            raise ProviderError(self.name, f"connection failed: {type(error).__name__}") from error
+
+    async def close(self) -> None:
+        await self._http_client.aclose()
+
+    def _provider_body(self, chat_body: ChatBody, model: ModelConfig, *, stream: bool) -> ChatBody:
+        provider_body = {name: value for name, value in chat_body.items() if name not in self._unsupported_params}
+        provider_body["model"] = model.upstream_model_id
+        provider_body["stream"] = stream
+        if stream:
+            # Always ask for token usage: budgets and traces need the real counts.
+            provider_body["stream_options"] = {**(chat_body.get("stream_options") or {}), "include_usage": True}
+        return provider_body
+
+    def _timeout(self, timeout_s: float) -> httpx.Timeout:
+        return httpx.Timeout(timeout_s, connect=min(self._connect_timeout_s, timeout_s))
+
+    def _parse_chunk(self, event_data: str) -> ChatBody:
+        try:
+            chunk = orjson.loads(event_data)
+        except orjson.JSONDecodeError as error:
+            raise ProviderError(self.name, "stream chunk is not valid JSON") from error
+        if not isinstance(chunk, dict):
+            raise ProviderError(self.name, "stream chunk is not a JSON object")
+        if chunk.get("error"):
+            raise ProviderError(self.name, provider_error_message(event_data.encode()))
+        return chunk
+
+    def _error_from_reply(self, status_code: int, raw_body: bytes, headers: httpx.Headers) -> ProviderError:
+        return ProviderError(self.name, provider_error_message(raw_body), status_code, retry_after_seconds(headers))

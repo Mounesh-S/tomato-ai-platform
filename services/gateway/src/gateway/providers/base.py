@@ -1,8 +1,10 @@
+from collections.abc import AsyncGenerator
 from typing import Any, Protocol
 
 from tomato_common.provider_catalog import ModelConfig
 
 ChatBody = dict[str, Any]
+ChunkStream = AsyncGenerator[ChatBody, None]
 
 
 class ProviderError(Exception):
@@ -24,5 +26,8 @@ class ProviderAdapter(Protocol):
     name: str
 
     async def complete(self, chat_body: ChatBody, model: ModelConfig, timeout_s: float) -> ChatBody: ...
+
+    # Yields OpenAI "chat.completion.chunk" dicts; the last one carries usage and no choices.
+    def stream(self, chat_body: ChatBody, model: ModelConfig, timeout_s: float) -> ChunkStream: ...
 
     async def close(self) -> None: ...

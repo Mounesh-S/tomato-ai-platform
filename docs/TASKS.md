@@ -17,9 +17,9 @@ One task at a time. For each task:
 | 5 | API keys + test hook `POST /api/eval/team` | hashing keys, creating a team | Add team creation and API keys | done |
 | 6 | Provider list (`providers.yaml`) + `GET /api/eval/providers` | config-driven providers and prices | Add provider catalog | done |
 | 7 | `/v1/chat/completions` with a fake provider | OpenAI request/response shape | Add chat completions endpoint with a mock provider | done |
-| 8 | Key check with in-memory cache | auth on the hot path | Check API keys with an in-memory cache | todo |
-| 9 | Streaming (SSE) | how token streaming works | Support streaming responses | todo |
-| 10 | Real providers (OpenAI, Groq) | talking to provider APIs | Add OpenAI-compatible provider adapter | todo |
+| 8 | Key check with in-memory cache | auth on the hot path | Check API keys with an in-memory cache | done |
+| 9 | Streaming (SSE) | how token streaming works | Support streaming responses | done |
+| 10 | Real providers (OpenAI, Groq) | talking to provider APIs | Add OpenAI-compatible provider adapter | done |
 | 11 | Routing: cheapest / fastest / best quality | ranking models | Route requests by team policy | todo |
 | 12 | Fallback with retries and backoff | handling 429, 5xx, timeouts | Fall back to other providers on errors | todo |
 | 13 | Circuit breaker | stop calling a dead provider | Add circuit breaker shared through redis | todo |

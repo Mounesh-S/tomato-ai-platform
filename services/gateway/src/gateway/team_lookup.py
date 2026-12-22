@@ -1,4 +1,6 @@
+import time
 import uuid
+from collections import OrderedDict
 from dataclasses import dataclass
 
 import asyncpg
@@ -8,6 +10,10 @@ from gateway.errors import GatewayError, invalid_request
 from tomato_common.api_keys import hash_api_key
 
 DEFAULT_ROUTE_NAME = "default"
+MAX_CACHED_KEYS = 50_000
+# Keys are random, so an unknown key stays unknown: remembering misses stops floods of bad keys
+# from reaching Postgres. Short, so a key created a moment ago still works soon.
+UNKNOWN_KEY_CACHE_TTL_S = 30.0
 
 FIND_TEAM_BY_KEY_HASH = """
 SELECT k.id AS api_key_id, k.rpm, t.id AS team_id, t.name AS team_name,
@@ -45,23 +51,56 @@ class TeamContext:
         return route
 
 
+@dataclass(frozen=True, slots=True)
+class CachedLookup:
+    expires_at: float
+    team: TeamContext | None
+
+
 def unauthorized(message: str) -> GatewayError:
     return GatewayError(401, "invalid_api_key", message, {"WWW-Authenticate": "Bearer"})
 
 
 class TeamLookup:
-    def __init__(self, postgres_pool: asyncpg.Pool, default_rpm: int) -> None:
+    # Remembers each key's team in memory, so most requests never touch Postgres.
+    def __init__(self, postgres_pool: asyncpg.Pool, default_rpm: int, cache_ttl_s: float) -> None:
         self._postgres_pool = postgres_pool
         self._default_rpm = default_rpm
+        self._cache_ttl_s = cache_ttl_s
+        self._cached_lookups: OrderedDict[bytes, CachedLookup] = OrderedDict()
+        # Bumped by forget_all, so a lookup that started before a config change is not cached.
+        self._cache_generation = 0
 
     async def find_team_by_api_key(self, authorization_header: str | None) -> TeamContext:
         scheme, _, plain_key = (authorization_header or "").partition(" ")
         if scheme.lower() != "bearer" or not plain_key.strip():
             raise unauthorized("Missing 'Authorization: Bearer <key>' header")
-        team_row = await self._postgres_pool.fetchrow(FIND_TEAM_BY_KEY_HASH, hash_api_key(plain_key.strip()))
-        if team_row is None:
+        key_hash = hash_api_key(plain_key.strip())
+        now = time.monotonic()
+        cached_lookup = self._cached_lookups.get(key_hash)
+        if cached_lookup is not None and cached_lookup.expires_at > now:
+            self._cached_lookups.move_to_end(key_hash)
+            team = cached_lookup.team
+        else:
+            generation_at_start = self._cache_generation
+            team_row = await self._postgres_pool.fetchrow(FIND_TEAM_BY_KEY_HASH, key_hash)
+            team = self._team_from_row(team_row) if team_row else None
+            if generation_at_start == self._cache_generation:
+                self._remember(key_hash, team, now)
+        if team is None:
             raise unauthorized("Invalid or revoked API key")
-        return self._team_from_row(team_row)
+        return team
+
+    def forget_all(self) -> None:
+        self._cache_generation += 1
+        self._cached_lookups.clear()
+
+    def _remember(self, key_hash: bytes, team: TeamContext | None, now: float) -> None:
+        ttl_s = self._cache_ttl_s if team else UNKNOWN_KEY_CACHE_TTL_S
+        self._cached_lookups[key_hash] = CachedLookup(expires_at=now + ttl_s, team=team)
+        self._cached_lookups.move_to_end(key_hash)
+        if len(self._cached_lookups) > MAX_CACHED_KEYS:
+            self._cached_lookups.popitem(last=False)
 
     def _team_from_row(self, team_row: asyncpg.Record) -> TeamContext:
         routes = {

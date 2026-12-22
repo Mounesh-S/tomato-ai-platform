@@ -33,6 +33,12 @@ class Settings(BaseSettings):
     mock_providers_enabled: bool = Field(default=False, validation_alias="TOMATO_ENABLE_MOCK")
     mock_latency_ms: int = 50
 
+    # Config changes reach gateways through the version poll; the TTL is only a safety net.
+    key_cache_ttl_s: float = 60.0
+    config_poll_interval_s: float = 2.0
+    provider_connect_timeout_s: float = 5.0
+    provider_max_connections: int = 200
+
     default_rpm: int = 600
     default_route_strategy: str = "cheapest"
     default_route_timeout_ms: int = 30_000

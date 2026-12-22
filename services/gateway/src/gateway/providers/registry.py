@@ -2,11 +2,15 @@ from collections.abc import Callable
 
 from gateway.providers.base import ProviderAdapter
 from gateway.providers.mock import MockProvider
+from gateway.providers.openai_compatible import OpenAICompatibleProvider
 from tomato_common.provider_catalog import ProviderCatalog, ProviderConfig, ProviderKind
 from tomato_common.settings import Settings
 
 # A new kind of provider = one new adapter class + one line here.
 ADAPTER_BUILDERS: dict[ProviderKind, Callable[[ProviderConfig, Settings], ProviderAdapter]] = {
+    ProviderKind.OPENAI_COMPATIBLE: lambda config, settings: OpenAICompatibleProvider(
+        config, settings.provider_connect_timeout_s, settings.provider_max_connections
+    ),
     ProviderKind.MOCK: lambda config, settings: MockProvider(config.name, settings.mock_latency_ms),
 }
 
