@@ -78,6 +78,7 @@ class Settings(BaseSettings):
     # MCP server: off while the token is empty; the public domain is added to the allowed Host headers.
     mcp_token: SecretStr = SecretStr("")
     site_address: str = ""
+    http_port: int = Field(default=8080, validation_alias="TOMATO_HTTP_PORT")
 
     gateway_internal_url: str = "http://gateway:8000"
     eval_concurrency: int = 4

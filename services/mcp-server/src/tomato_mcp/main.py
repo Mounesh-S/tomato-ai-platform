@@ -18,7 +18,6 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from tomato_common.settings import get_settings
 from tomato_mcp.platform_report import PlatformReport, UnknownTeamError
 
-LOCAL_HOSTS = ["localhost:8080", "127.0.0.1:8080", "mcp-server:8000"]
 READ_ONLY = ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False)
 # Every connection gives up the app login's rights and keeps only the reader role's, in read-only mode.
 READER_SESSION = {"role": "tomato_reader", "default_transaction_read_only": "on", "application_name": "tomato-mcp"}
@@ -141,7 +140,8 @@ async def livez(_: Request) -> PlainTextResponse:
 
 def build_app() -> Starlette:
     settings = get_settings()
-    allowed_hosts = [*LOCAL_HOSTS, *([settings.site_address] if settings.site_address else [])]
+    local_hosts = [f"localhost:{settings.http_port}", f"127.0.0.1:{settings.http_port}", "mcp-server:8000"]
+    allowed_hosts = [*local_hosts, *([settings.site_address] if settings.site_address else [])]
     mcp_app = mcp.streamable_http_app(
         stateless_http=True,
         json_response=True,
