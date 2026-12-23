@@ -8,6 +8,7 @@ import redis.asyncio as aioredis
 class LimitCheck:
     allowed: bool
     retry_after_s: int
+    counter_key: str
 
 
 class FixedWindowLimiter:
@@ -27,4 +28,8 @@ class FixedWindowLimiter:
         pipeline.expire(counter_key, self._window_s, nx=True)
         call_count, _ = await pipeline.execute()
         retry_after_s = (window_number + 1) * self._window_s - now_s
-        return LimitCheck(allowed=call_count <= self._max_calls, retry_after_s=retry_after_s)
+        return LimitCheck(allowed=call_count <= self._max_calls, retry_after_s=retry_after_s, counter_key=counter_key)
+
+    async def give_back(self, limit_check: LimitCheck) -> None:
+        # For calls that turned out fine, like a correct login: only failures should use up the limit.
+        await self._redis_client.decr(limit_check.counter_key)

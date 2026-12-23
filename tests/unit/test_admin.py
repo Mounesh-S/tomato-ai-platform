@@ -92,3 +92,13 @@ def test_route_keeps_candidate_order_without_repeats() -> None:
 def test_team_names_are_plain_text() -> None:
     with pytest.raises(ValidationError):
         NewTeamInput(name="<script>")
+
+
+def test_logging_out_ends_sessions_issued_before_it_but_not_after() -> None:
+    sessions = AdminSessions("correct horse", ttl_s=60)
+    old_token = sessions.issue(NOW)
+    signed_out_at_ms = int((NOW + 1) * 1000)
+    new_token = sessions.issue(NOW + 2)
+
+    assert not sessions.is_valid(old_token, NOW + 3, signed_out_at_ms)
+    assert sessions.is_valid(new_token, NOW + 3, signed_out_at_ms)

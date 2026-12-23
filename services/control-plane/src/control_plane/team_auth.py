@@ -28,7 +28,7 @@ async def find_calling_team(
     # A team key only ever reaches its own team's data; only a signed-in admin may pick a team by id.
     postgres_pool = request.app.state.connections.postgres_pool
     if x_tomato_team is not None:
-        require_admin(request)
+        await require_admin(request)
         team_row = await postgres_pool.fetchrow(FIND_TEAM_BY_ID, x_tomato_team)
         if team_row is None:
             raise HTTPException(404, "No such team")
