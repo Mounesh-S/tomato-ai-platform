@@ -86,6 +86,9 @@ async def relay_as_sse(
         held_back_chunk = chunk_rewriter.drain(chunk) if chunk_rewriter else None
         if held_back_chunk:
             yield encode_sse_event(held_back_chunk)
+        if finish_reason is None:
+            # The provider hung up mid-answer: what was sent is only part of one, so it must not count or be cached.
+            raise ProviderError(str(first_chunk.get("model") or "provider"), "stream ended before the answer finished")
         outcome = StreamOutcome.COMPLETED
         yield SSE_DONE
     except ProviderError as error:
