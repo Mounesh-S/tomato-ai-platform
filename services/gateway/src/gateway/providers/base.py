@@ -30,6 +30,7 @@ class ProviderError(Exception):
         retry_after_s: float | None = None,
         *,
         model_failed: bool = False,
+        timed_out: bool = False,
     ) -> None:
         super().__init__(message)
         self.provider_name = provider_name
@@ -37,6 +38,7 @@ class ProviderError(Exception):
         self.retry_after_s = retry_after_s
         # True when the model produced a bad answer, even if the provider labels it a 400.
         self.model_failed = model_failed
+        self.timed_out = timed_out
 
     @property
     def scope(self) -> FailureScope:

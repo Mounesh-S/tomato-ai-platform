@@ -113,7 +113,7 @@ class OpenAICompatibleProvider:
                 timeout=self._timeout(timeout_s),
             )
         except httpx.TimeoutException as error:
-            raise ProviderError(self.name, "timed out") from error
+            raise ProviderError(self.name, "timed out", timed_out=True) from error
         except httpx.TransportError as error:
             raise ProviderError(self.name, f"connection failed: {type(error).__name__}") from error
         if response.is_error:
@@ -141,7 +141,7 @@ class OpenAICompatibleProvider:
                         return
                     yield fill_in_provider_gaps(self._parse_chunk(event_data), model)
         except httpx.TimeoutException as error:
-            raise ProviderError(self.name, "timed out") from error
+            raise ProviderError(self.name, "timed out", timed_out=True) from error
         except httpx.TransportError as error:
             raise ProviderError(self.name, f"connection failed: {type(error).__name__}") from error
 

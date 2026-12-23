@@ -1,10 +1,11 @@
 import asyncio
+import time
 
 import fakeredis
 import pytest
 
 from gateway.errors import GatewayError
-from gateway.providers.base import ChatBody, ChunkStream, ProviderAdapter
+from gateway.providers.base import ChatBody, ChunkStream, ProviderAdapter, ProviderError
 from gateway.routing.circuit_breaker import BreakerSettings, CircuitBreaker
 from gateway.routing.fallback_executor import AttemptOutcome, ExecutionReport, FallbackExecutor
 from gateway.routing.latency import LatencyTracker
@@ -109,3 +110,26 @@ async def test_stream_falls_back_when_first_chunk_is_too_slow() -> None:
     await chunk_stream.aclose()
     assert first_chunk["model"] == "beta"
     assert report.attempts[0].outcome is AttemptOutcome.FAILED
+
+
+async def test_a_timed_out_model_is_not_retried_so_the_next_provider_gets_the_time() -> None:
+    alpha = ScriptedProvider("alpha", [ProviderError("alpha", "timed out", timed_out=True)])
+    beta = ScriptedProvider("beta")
+    report = ExecutionReport()
+    completion = await build_executor(alpha, beta).complete(
+        CHAT_BODY, [ALPHA_SMALL, BETA], make_route(max_retries=2), frozenset(), report
+    )
+    assert alpha.called_models == ["alpha-small"]
+    assert completion["model"] == "beta"
+
+
+async def test_a_hung_stream_costs_one_first_chunk_wait_even_with_retries_left() -> None:
+    hanging = HangingProvider("alpha")
+    executor = build_executor(hanging, ScriptedProvider("beta"), first_chunk_timeout_s=0.2)
+    started_at = time.monotonic()
+    first_chunk, chunk_stream = await executor.start_stream(
+        CHAT_BODY, [ALPHA_SMALL, BETA], make_route(max_retries=2), frozenset(), ExecutionReport()
+    )
+    await chunk_stream.aclose()
+    assert first_chunk["model"] == "beta"
+    assert time.monotonic() - started_at < 0.4

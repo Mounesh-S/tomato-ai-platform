@@ -117,7 +117,7 @@ class FallbackExecutor:
                 raise ProviderError(adapter.name, "stream ended before any data") from error
             except TimeoutError as error:
                 await chunk_stream.aclose()
-                raise ProviderError(adapter.name, "no first chunk in time") from error
+                raise ProviderError(adapter.name, "no first chunk in time", timed_out=True) from error
             except BaseException:
                 await chunk_stream.aclose()
                 raise
@@ -201,9 +201,11 @@ class FallbackExecutor:
                     raise GatewayError(error.status_code or 400, "invalid_request_error", str(error)) from error
                 self._circuit_breaker.record_result(model.id, False, permit)
                 wait_s = wait_before_retry_s(retry_number, error.retry_after_s)
+                # A model that hung once will likely hang again; retrying it would spend the time the next one needs.
                 retry_same_model = (
                     error.scope is FailureScope.PROVIDER
                     and error.is_transient
+                    and not error.timed_out
                     and retry_number < route.max_retries
                     and wait_s is not None
                     and permit.probe_id is None
