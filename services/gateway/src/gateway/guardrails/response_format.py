@@ -7,6 +7,7 @@ from gateway.errors import invalid_request
 from gateway.providers.base import ChatBody
 
 MAX_REPORTED_ERRORS = 5
+MAX_EXPECTED_CHARACTERS = 120
 
 
 class AnswerCheck(Protocol):
@@ -37,7 +38,15 @@ class JsonSchemaCheck:
         except orjson.JSONDecodeError as error:
             return [f"not valid JSON: {error}"]
         errors = sorted(self._validator.iter_errors(answer), key=lambda error: list(error.absolute_path))
-        return [f"{error.json_path}: {error.message}" for error in errors[:MAX_REPORTED_ERRORS]]
+        return [broken_rule(error) for error in errors[:MAX_REPORTED_ERRORS]]
+
+
+def broken_rule(error: jsonschema.ValidationError) -> str:
+    # Built from the schema only: jsonschema's own message quotes the answer's value, which may be PII.
+    expected = repr(error.validator_value)
+    if len(expected) > MAX_EXPECTED_CHARACTERS:
+        expected = expected[:MAX_EXPECTED_CHARACTERS] + "…"
+    return f"{error.json_path}: breaks the '{error.validator}' rule (schema expects {expected})"
 
 
 def answer_check_for(response_format: object) -> AnswerCheck | None:
