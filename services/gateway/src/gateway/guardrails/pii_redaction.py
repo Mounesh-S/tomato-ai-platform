@@ -9,17 +9,46 @@ from gateway.providers.base import ChatBody
 class PiiKind:
     label: str
     pattern: str
+    # Words that announce the value, like "मेरा नाम"; they stay in the text and only the value is hidden.
+    cue: str | None = None
 
+    @property
+    def value_group(self) -> str:
+        return f"{self.label}_value"
+
+    def regex(self) -> str:
+        if self.cue is None:
+            return f"(?P<{self.label}>{self.pattern})"
+        return f"(?P<{self.label}>(?:{self.cue})(?P<{self.value_group}>{self.pattern}))"
+
+
+DEVANAGARI_LETTERS = r"\u0900-\u0963\u0971-\u097F"
+WORD_END = r"(?=[\s।,.!?:;]|$)"
+# Labels of other fields; "फ़ोन" is typed both with a separate nukta and as one character.
+FIELD_LABELS = "फ\u093cोन|\u095eोन|फोन|मोबाइल|नंबर|पता|ईमेल|आधार|पैन"
+NAME_WORD = rf"(?!(?:है|हैं|था|थी|और|क्या|{FIELD_LABELS}){WORD_END})[{DEVANAGARI_LETTERS}A-Za-z]+"
+# A label only counts after an owner ("मेरा", "ग्राहक का") or before a form colon, so "इनाम" (reward)
+# or "मुझे पता नहीं" (I don't know) are left alone.
+OWNER_WORDS = r"(?:मेरा|मेरी|उसका|उसकी|उनका|उनकी|ग्राहक\s+का|घर\s+का)\s+"
+HINDI_LABEL_CUE = (
+    rf"(?:{OWNER_WORDS}{{label}}(?:\s+है)?\s*[:\uff1a-]?\s*|(?<![{DEVANAGARI_LETTERS}]){{label}}\s*[:\uff1a-]\s*)"
+)
+# An address runs to the end of its sentence (a danda, a new line, a closing "है") or the next label.
+ADDRESS_END = rf"(?=\s+है\s*(?:[।.!?]|$)|[\n।|]|[,\s]+(?:{FIELD_LABELS})|$)"
 
 # Where patterns overlap, the first kind that matches names the value; either way it is hidden.
+# Python's \d already matches Devanagari digits; only first-digit ranges need them spelled out.
 PII_KINDS = (
     PiiKind("EMAIL", r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"),
-    PiiKind("PHONE", r"(?<![\w+])(?:\+91[ -]?|91[ -]?|0)?[6-9](?:[ -]?\d){9}(?!\d)"),
-    PiiKind("AADHAAR", r"(?<!\d)[2-9]\d{3}[ -]?\d{4}[ -]?\d{4}(?!\d)"),
+    PiiKind("PHONE", r"(?<![\w+])(?:\+?(?:91|९१)[ -]?|[0\u0966])?[6-9६-९](?:[ -]?\d){9}(?!\d)"),
+    PiiKind("AADHAAR", r"(?<!\d)[2-9२-९]\d{3}[ -]?\d{4}[ -]?\d{4}(?!\d)"),
     # Any 5 letters, 4 digits, 1 letter: test PANs like ABCDE1234F skip the real holder-type letter.
     PiiKind("PAN", r"(?i:\b[A-Z]{5}\d{4}[A-Z]\b)"),
+    PiiKind("NAME", rf"{NAME_WORD}(?:\s+{NAME_WORD}){{0,2}}", HINDI_LABEL_CUE.format(label="नाम")),
+    PiiKind("ADDRESS", rf"[^\n।|]{{3,160}}?{ADDRESS_END}", HINDI_LABEL_CUE.format(label="पता")),
 )
-PII_PATTERN = re.compile("|".join(f"(?P<{kind.label}>{kind.pattern})" for kind in PII_KINDS))
+PII_PATTERN = re.compile("|".join(kind.regex() for kind in PII_KINDS))
+VALUE_GROUPS = {kind.label: kind.value_group for kind in PII_KINDS if kind.cue is not None}
 PLACEHOLDER_PATTERN = re.compile(r"\[(?:" + "|".join(kind.label for kind in PII_KINDS) + r")_\d+\]")
 # Text that may be the start of a placeholder cut in half by a stream chunk, like "[PHO" or "[PHONE_1".
 PARTIAL_PLACEHOLDER = re.compile(r"\[[A-Z]*(?:_\d*)?")
@@ -68,7 +97,12 @@ class PiiRedaction:
         return StreamRestorer(self) if self._value_by_placeholder else None
 
     def _placeholder_for(self, match: re.Match[str]) -> str:
-        value, label = match[0], match.lastgroup or "PII"
+        label = match.lastgroup or "PII"
+        value_group = VALUE_GROUPS.get(label)
+        cue = match[0][: match.start(value_group) - match.start()] if value_group else ""
+        return cue + self._placeholder_for_value(match[value_group] if value_group else match[0], label)
+
+    def _placeholder_for_value(self, value: str, label: str) -> str:
         placeholder = self._placeholder_by_value.get(value)
         if placeholder is None:
             self._count_by_label[label] = self._count_by_label.get(label, 0) + 1

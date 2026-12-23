@@ -123,3 +123,39 @@ def test_streamed_reasoning_is_restored_too() -> None:
 
 def test_no_personal_data_means_no_stream_rewriting() -> None:
     assert PiiRedaction().stream_restorer() is None
+
+
+@pytest.mark.parametrize(
+    ("text", "redacted"),
+    [
+        ("मेरा फ़ोन ९८७६५४३२१० है", "मेरा फ़ोन [PHONE_1] है"),
+        ("नंबर +९१ ९८७६५ ४३२१० पर कॉल करें", "नंबर [PHONE_1] पर कॉल करें"),
+        ("मिला-जुला 98७६5४3210", "मिला-जुला [PHONE_1]"),
+        ("आधार २३४५ ६७८९ ०१२३ है", "आधार [AADHAAR_1] है"),
+        ("मेरा नाम राहुल शर्मा है", "मेरा नाम [NAME_1] है"),
+        ("मेरा नाम है राहुल", "मेरा नाम है [NAME_1]"),
+        ("नाम: Asha Rao, फ़ोन 9876543210", "नाम: [NAME_1], फ़ोन [PHONE_1]"),
+        ("ग्राहक का नाम सुनीता देवी और ऑर्डर 1042", "ग्राहक का नाम [NAME_1] और ऑर्डर 1042"),
+        ("पता: 12 एमजी रोड, पुणे 411001। जल्दी भेजें", "पता: [ADDRESS_1]। जल्दी भेजें"),
+        ("मेरा पता 4 पार्क स्ट्रीट, कोलकाता है।", "मेरा पता [ADDRESS_1] है।"),
+        ("पता: 7 लेक व्यू, भोपाल, मोबाइल 9123456780", "पता: [ADDRESS_1], मोबाइल [PHONE_1]"),
+    ],
+)
+def test_hindi_digits_and_hindi_labels_are_hidden(text: str, redacted: str) -> None:
+    redaction = PiiRedaction()
+    assert redaction.redact_text(text) == redacted
+    assert redaction.restore_text(redacted) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "इनाम राशि ₹500 है",
+        "मुझे पता नहीं कि ऑर्डर कब आएगा",
+        "इस प्रोडक्ट का नाम क्या है?",
+        "ऑर्डर १०४२ की कीमत ₹२४९९ है",
+        "पिनकोड ५६०००१",
+    ],
+)
+def test_ordinary_hindi_text_is_left_alone(text: str) -> None:
+    assert PiiRedaction().redact_text(text) == text
