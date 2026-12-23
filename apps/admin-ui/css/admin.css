@@ -243,3 +243,5 @@ dialog.modal { width: min(480px, calc(100vw - 32px)); border-radius: 18px; anima
 @keyframes slide { from { transform: translateX(40px); opacity: 0 } }
 @keyframes shimmer { from { background-position: 200% 0 } to { background-position: -200% 0 } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important } }
+.error-text:empty { display: none }
+td .row { flex-wrap: nowrap }

@@ -1,17 +1,21 @@
+import dataclasses
 import datetime
 import uuid
+from typing import Annotated, Any
 
 import asyncpg
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Path, Request
 from pydantic import BaseModel, Field, field_validator
 
 from control_plane.admin_auth import AdminOnly
-from control_plane.teams import DefaultRoute, NewTeam, TeamLimits, TeamStore
+from control_plane.teams import DEFAULT_ROUTE_NAME, NewTeam, RouteSettings, TeamLimits, TeamStore
 from tomato_common.provider_catalog import get_provider_catalog
 from tomato_common.routing_names import ROUTING_STRATEGY_NAMES
 from tomato_common.settings import get_settings
 
 router = APIRouter(prefix="/api/admin/teams")
+# Same rule as prompt labels: short, lowercase, safe in a header.
+RouteName = Annotated[str, Path(pattern=r"^[a-z0-9][a-z0-9_-]{0,31}$")]
 
 
 class TeamLimitsInput(BaseModel):
@@ -59,8 +63,8 @@ class RouteInput(BaseModel):
             raise ValueError(f"unknown models: {', '.join(unknown)}")
         return list(dict.fromkeys(candidates))
 
-    def as_route(self) -> DefaultRoute:
-        return DefaultRoute(
+    def as_route(self) -> RouteSettings:
+        return RouteSettings(
             strategy=self.strategy,
             timeout_ms=self.timeout_ms,
             max_retries=self.max_retries,
@@ -111,7 +115,7 @@ async def create_team(request: Request, _: AdminOnly, new_team: NewTeamInput) ->
             NewTeam(
                 name=new_team.name.strip(),
                 rpm=new_team.rpm or settings.default_rpm,
-                default_route=DefaultRoute.from_settings(settings),
+                default_route=RouteSettings.from_settings(settings),
                 token_budget=limits.token_budget,
                 budget_paise=limits.budget_paise,
                 blocked_topics=limits.blocked_topics,
@@ -128,9 +132,24 @@ async def update_limits(request: Request, _: AdminOnly, team_id: uuid.UUID, limi
     not_found_unless(await team_store(request).update_limits(team_id, limits.as_limits()))
 
 
-@router.put("/{team_id}/route", status_code=204)
-async def update_route(request: Request, _: AdminOnly, team_id: uuid.UUID, route: RouteInput) -> None:
-    not_found_unless(await team_store(request).update_route(team_id, route.as_route()))
+@router.get("/{team_id}/routes")
+async def list_routes(request: Request, _: AdminOnly, team_id: uuid.UUID) -> dict[str, dict[str, Any]]:
+    return {name: dataclasses.asdict(route) for name, route in (await team_store(request).list_routes(team_id)).items()}
+
+
+@router.put("/{team_id}/routes/{route_name}", status_code=204)
+async def save_route(
+    request: Request, _: AdminOnly, team_id: uuid.UUID, route_name: RouteName, route: RouteInput
+) -> None:
+    not_found_unless(await team_store(request).save_route(team_id, route_name, route.as_route()))
+
+
+@router.delete("/{team_id}/routes/{route_name}", status_code=204)
+async def delete_route(request: Request, _: AdminOnly, team_id: uuid.UUID, route_name: RouteName) -> None:
+    if route_name == DEFAULT_ROUTE_NAME:
+        raise HTTPException(409, "The default route can be changed but not deleted")
+    # An A/B test on this route ends with it (the database cascades).
+    not_found_unless(await team_store(request).delete_route(team_id, route_name))
 
 
 @router.get("/{team_id}/keys")

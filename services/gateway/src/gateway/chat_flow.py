@@ -47,6 +47,7 @@ REPAIR_INSTRUCTION = (
 class TomatoOptions:
     # The gateway's own request headers.
     route_name: str | None = None
+    session_id: str | None = None
     chaos: str | None = None
     cache: str | None = None
     prompt: str | None = None
@@ -122,8 +123,11 @@ class ChatCompletionFlow:
 
     async def _prepare(self, raw_body: bytes, options: TomatoOptions) -> PreparedChat:
         chat_request = parse_chat_request(raw_body)
-        route = self._team.route_named(options.route_name)
-        self._trace.describe_request(chat_request.model, chat_request.stream, route)
+        # Who the request is for, so one person stays on one side of an A/B test.
+        user = (chat_request.model_extra or {}).get("user")
+        subject = user if isinstance(user, str) and user else options.session_id or str(self._team.api_key_id)
+        route, experiment_arm = self._team.choose_route(options.route_name, subject)
+        self._trace.describe_request(chat_request.model, chat_request.stream, route, experiment_arm)
         chat_body = await self._body_with_prompt(chat_request, options.prompt)
         reject_blocked_topics(self._team.blocked_topics, chat_body["messages"])
         answer_check = answer_check_for(chat_body.get("response_format"))
@@ -254,7 +258,7 @@ class ChatCompletionFlow:
             ),
             media_type="text/event-stream",
             headers={
-                **tomato_headers(trace.request_id, report, reservation, cache_lookup),
+                **tomato_headers(trace, reservation, cache_lookup),
                 "Cache-Control": "no-cache",
             },
         )
@@ -292,19 +296,21 @@ def streamed_answer(stream_summary: StreamSummary, report: ExecutionReport, firs
 def answer_headers(trace: RequestTrace, reservation: Reservation, cache_lookup: CacheLookup | None) -> dict[str, str]:
     # A whole answer's cost is known before it is sent; a stream's is only known at its end.
     return {
-        **tomato_headers(trace.request_id, trace.execution_report, reservation, cache_lookup),
+        **tomato_headers(trace, reservation, cache_lookup),
         "X-Tomato-Cost-Micro-Inr": str(trace.cost_micro_inr),
     }
 
 
-def tomato_headers(
-    request_id: str, report: ExecutionReport, reservation: Reservation, cache_lookup: CacheLookup | None
-) -> dict[str, str]:
+def tomato_headers(trace: RequestTrace, reservation: Reservation, cache_lookup: CacheLookup | None) -> dict[str, str]:
+    report = trace.execution_report
     final_model = report.final_model
     cache_headers = {"X-Tomato-Cache": cache_lookup.result.value} if cache_lookup else {}
+    arm_headers = {"X-Tomato-Experiment-Arm": trace.experiment_arm.value} if trace.experiment_arm else {}
     return {
         **cache_headers,
-        "X-Tomato-Request-Id": request_id,
+        **arm_headers,
+        "X-Tomato-Request-Id": trace.request_id,
+        "X-Tomato-Route": trace.route_name or "",
         "X-Tomato-Provider": final_model.provider if final_model else "",
         "X-Tomato-Model": final_model.id if final_model else "",
         "X-Tomato-Fallback": str(report.used_fallback).lower(),

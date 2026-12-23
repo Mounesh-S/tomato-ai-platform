@@ -10,11 +10,23 @@ from tomato_common.settings import Settings
 UPDATE_TEAM_LIMITS = """
 UPDATE teams SET budget_paise = $2, token_budget = $3, blocked_topics = $4 WHERE id = $1 RETURNING id
 """
-UPDATE_DEFAULT_ROUTE = """
-UPDATE routes SET strategy = $2, candidates = $3, timeout_ms = $4, max_retries = $5, cache_enabled = $6,
-                  cache_threshold = $7, cache_ttl_s = $8, updated_at = now()
-WHERE team_id = $1 AND name = 'default' RETURNING id
+DEFAULT_ROUTE_NAME = "default"
+# Creates the route or replaces its settings; nothing is written for a team that does not exist.
+SAVE_ROUTE = """
+INSERT INTO routes (team_id, name, strategy, candidates, timeout_ms, max_retries, cache_enabled, cache_threshold,
+                    cache_ttl_s)
+SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9 WHERE EXISTS (SELECT 1 FROM teams WHERE id = $1)
+ON CONFLICT (team_id, name) DO UPDATE
+SET strategy = EXCLUDED.strategy, candidates = EXCLUDED.candidates, timeout_ms = EXCLUDED.timeout_ms,
+    max_retries = EXCLUDED.max_retries, cache_enabled = EXCLUDED.cache_enabled,
+    cache_threshold = EXCLUDED.cache_threshold, cache_ttl_s = EXCLUDED.cache_ttl_s, updated_at = now()
+RETURNING id
 """
+LIST_ROUTES = """
+SELECT name, strategy, candidates, timeout_ms, max_retries, cache_enabled, cache_threshold, cache_ttl_s
+FROM routes WHERE team_id = $1 ORDER BY name <> 'default', name
+"""
+DELETE_ROUTE = "DELETE FROM routes WHERE team_id = $1 AND name = $2 AND name <> 'default' RETURNING id"
 LIST_TEAM_KEYS = """
 SELECT id, prefix, rpm, created_at, revoked_at FROM api_keys WHERE team_id = $1 ORDER BY created_at DESC LIMIT 200
 """
@@ -24,7 +36,7 @@ UPDATE api_keys SET revoked_at = now() WHERE id = $1 AND team_id = $2 AND revoke
 
 
 @dataclass(frozen=True, slots=True)
-class DefaultRoute:
+class RouteSettings:
     strategy: str
     timeout_ms: int
     max_retries: int
@@ -34,7 +46,7 @@ class DefaultRoute:
     candidates: tuple[str, ...] = ()
 
     @classmethod
-    def from_settings(cls, settings: Settings) -> "DefaultRoute":
+    def from_settings(cls, settings: Settings) -> "RouteSettings":
         return cls(
             strategy=settings.default_route_strategy,
             timeout_ms=settings.default_route_timeout_ms,
@@ -65,7 +77,7 @@ class TeamKey:
 class NewTeam:
     name: str
     rpm: int
-    default_route: DefaultRoute
+    default_route: RouteSettings
     token_budget: int | None = None
     budget_paise: int | None = None
     blocked_topics: tuple[str, ...] = ()
@@ -125,10 +137,11 @@ class TeamStore:
         )
         return updated is not None
 
-    async def update_route(self, team_id: uuid.UUID, route: DefaultRoute) -> bool:
+    async def save_route(self, team_id: uuid.UUID, route_name: str, route: RouteSettings) -> bool:
         updated = await self._postgres_pool.fetchval(
-            UPDATE_DEFAULT_ROUTE,
+            SAVE_ROUTE,
             team_id,
+            route_name,
             route.strategy,
             list(route.candidates),
             route.timeout_ms,
@@ -138,6 +151,24 @@ class TeamStore:
             route.cache_ttl_s,
         )
         return updated is not None
+
+    async def list_routes(self, team_id: uuid.UUID) -> dict[str, RouteSettings]:
+        route_rows = await self._postgres_pool.fetch(LIST_ROUTES, team_id)
+        return {
+            route_row["name"]: RouteSettings(
+                strategy=route_row["strategy"],
+                timeout_ms=route_row["timeout_ms"],
+                max_retries=route_row["max_retries"],
+                cache_enabled=route_row["cache_enabled"],
+                cache_threshold=route_row["cache_threshold"],
+                cache_ttl_s=route_row["cache_ttl_s"],
+                candidates=tuple(route_row["candidates"]),
+            )
+            for route_row in route_rows
+        }
+
+    async def delete_route(self, team_id: uuid.UUID, route_name: str) -> bool:
+        return await self._postgres_pool.fetchval(DELETE_ROUTE, team_id, route_name) is not None
 
     async def list_keys(self, team_id: uuid.UUID) -> list[TeamKey]:
         key_rows = await self._postgres_pool.fetch(LIST_TEAM_KEYS, team_id)

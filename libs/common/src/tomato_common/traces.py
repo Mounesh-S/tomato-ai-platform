@@ -59,6 +59,7 @@ class TraceRecord:
     cache_result: str | None = None
     prompt_name: str | None = None
     prompt_version: int | None = None
+    experiment_arm: str | None = None
 
     def to_json(self) -> bytes:
         # default=str covers asyncpg's own UUID type, which orjson does not know.

@@ -7,6 +7,7 @@ import asyncpg
 import orjson
 
 from gateway.errors import GatewayError, invalid_request
+from gateway.routing.route_experiment import ExperimentArm, RouteExperiment
 from tomato_common.api_keys import hash_api_key, key_from_authorization_header
 
 DEFAULT_ROUTE_NAME = "default"
@@ -18,7 +19,8 @@ UNKNOWN_KEY_CACHE_TTL_S = 30.0
 FIND_TEAM_BY_KEY_HASH = """
 SELECT k.id AS api_key_id, k.rpm, t.id AS team_id, t.name AS team_name,
        t.token_budget, t.budget_paise, t.blocked_topics,
-       COALESCE((SELECT json_agg(r) FROM routes r WHERE r.team_id = t.id), '[]') AS routes
+       COALESCE((SELECT json_agg(r) FROM routes r WHERE r.team_id = t.id), '[]') AS routes,
+       (SELECT row_to_json(e) FROM route_experiments e WHERE e.team_id = t.id) AS experiment
 FROM api_keys k JOIN teams t ON t.id = k.team_id
 WHERE k.key_hash = $1 AND k.revoked_at IS NULL
 """
@@ -46,6 +48,15 @@ class TeamContext:
     budget_paise: int | None
     blocked_topics: tuple[str, ...]
     routes: dict[str, RoutePolicy]
+    experiment: RouteExperiment | None = None
+
+    def choose_route(self, route_name: str | None, subject: str) -> tuple[RoutePolicy, ExperimentArm | None]:
+        # A route the client names wins; only unnamed traffic takes part in the A/B test.
+        experiment = self.experiment
+        if route_name is not None or experiment is None or experiment.variant_route not in self.routes:
+            return self.route_named(route_name), None
+        arm = experiment.arm_for(subject)
+        return self.route_named(experiment.variant_route if arm is ExperimentArm.VARIANT else None), arm
 
     def route_named(self, route_name: str | None) -> RoutePolicy:
         route = self.routes.get(route_name or DEFAULT_ROUTE_NAME)
@@ -128,4 +139,12 @@ class TeamLookup:
             budget_paise=team_row["budget_paise"],
             blocked_topics=tuple(team_row["blocked_topics"]),
             routes=routes,
+            experiment=experiment_from(team_row["experiment"]),
         )
+
+
+def experiment_from(experiment_json: str | None) -> RouteExperiment | None:
+    if experiment_json is None:
+        return None
+    experiment = orjson.loads(experiment_json)
+    return RouteExperiment(experiment["variant_route"], experiment["variant_percent"], experiment["started_at"])

@@ -1,5 +1,5 @@
 import { api, query } from "../api.js";
-import { busy, chip, empty, field, fmt, h, segmented, toast } from "../ui.js";
+import { busy, chip, empty, field, fmt, h, openDialog, segmented, table, toast } from "../ui.js";
 
 const STRATEGIES = [["cheapest", "Cheapest"], ["fastest", "Fastest"], ["best_quality", "Best quality"]];
 const STRATEGY_HELP = {
@@ -8,6 +8,8 @@ const STRATEGY_HELP = {
   best_quality: "Highest quality score first.",
 };
 const UNMEASURED_MS = 1000;
+const DEFAULT_ROUTE = "default";
+const ROUTE_NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const blendedPrice = model => (model.input_usd_per_million + model.output_usd_per_million) / 2;
 
 // The same ordering the gateway uses, so the preview matches what will really happen.
@@ -24,8 +26,8 @@ function plannedOrder(strategy, candidates, models) {
   return { inRoute, outside };
 }
 
-function editor(team, models, onSaved) {
-  const route = { ...team.route, candidates: [...team.route.candidates] };
+function editor(teamId, routeName, savedRoute, models, onSaved, onDeleted) {
+  const route = { ...savedRoute, candidates: [...savedRoute.candidates] };
   const preview = h("ol", { class: "list" });
   const showPreview = () => {
     const { inRoute, outside } = plannedOrder(route.strategy, route.candidates, models);
@@ -52,7 +54,13 @@ function editor(team, models, onSaved) {
   threshold.addEventListener("input", () => { thresholdValue.textContent = Number(threshold.value).toFixed(2) });
   const ttl = h("input", { type: "number", min: 60, step: 60, value: route.cache_ttl_s });
   const errorLine = h("p", { class: "error-text", role: "alert" });
-  const save = h("button", { class: "btn primary", type: "submit", text: "Save routing" });
+  const save = h("button", { class: "btn primary", type: "submit", text: `Save "${routeName}"` });
+  const remove = routeName === DEFAULT_ROUTE ? null : h("button", { class: "btn", type: "button", text: "Delete route" });
+  remove?.addEventListener("click", () => busy(remove, async () => {
+    await api(`/api/admin/teams/${teamId}/routes/${routeName}`, { method: "DELETE" });
+    toast(`Route "${routeName}" deleted.`);
+    onDeleted();
+  }));
   showPreview();
 
   const form = h("form", { class: "grid-2" },
@@ -71,13 +79,13 @@ function editor(team, models, onSaved) {
         h("label", { class: "row" }, cacheOn, "Semantic cache on"),
         h("div", { class: "field" }, h("span", { class: "label" }, "Match threshold ", thresholdValue), threshold, h("span", { class: "hint", text: "Higher = only near-identical questions share an answer." })),
         field("Cache lifetime (seconds)", ttl),
-        errorLine, h("div", { class: "row end" }, save))));
+        errorLine, h("div", { class: "row end" }, remove, save))));
   form.addEventListener("submit", event => {
     event.preventDefault();
     busy(save, async () => {
       errorLine.textContent = "";
       try {
-        await api(`/api/admin/teams/${team.id}/route`, { method: "PUT", body: {
+        await api(`/api/admin/teams/${teamId}/routes/${routeName}`, { method: "PUT", body: {
           strategy: route.strategy, candidates: route.candidates, timeout_ms: Number(timeout.value), max_retries: Number(retries.value),
           cache_enabled: cacheOn.checked, cache_threshold: Number(threshold.value), cache_ttl_s: Number(ttl.value) } });
         toast("Routing saved. Gateways apply it within seconds.");
@@ -88,18 +96,107 @@ function editor(team, models, onSaved) {
   return form;
 }
 
+function newRouteDialog(teamId, copyFrom, onCreated) {
+  const name = h("input", { type: "text", placeholder: "e.g. fast-lane", maxlength: 32, pattern: ROUTE_NAME.source, required: true });
+  const errorLine = h("p", { class: "error-text", role: "alert" });
+  const create = h("button", { class: "btn primary", type: "submit", text: "Create route" });
+  const form = h("form", { class: "dialog-body" },
+    field("Route name", name, "Lowercase letters, digits, - and _. Starts as a copy of the route you are viewing."), errorLine,
+    h("div", { class: "row end" }, create));
+  const { close } = openDialog("New route", form, { kind: "modal" });
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    busy(create, async () => {
+      try {
+        await api(`/api/admin/teams/${teamId}/routes/${name.value}`, { method: "PUT", body: copyFrom });
+        close();
+        onCreated(name.value);
+      } catch (error) { errorLine.textContent = error.message }
+    });
+  });
+}
+
+const lowerIsBetter = (arms, key) => {
+  const values = arms.map(arm => arm[key]).filter(value => value !== null);
+  return arm => arms.length === 2 && values.length === 2 && values[0] !== values[1] && arm[key] === Math.min(...values);
+};
+
+function comparison(arms) {
+  if (!arms.length) return empty("No traffic yet", "Numbers appear as requests without an X-Tomato-Route header arrive.");
+  const better = Object.fromEntries(["error_rate", "p50_ms", "p95_ms", "inr_per_request"].map(key => [key, lowerIsBetter(arms, key)]));
+  const marked = (key, text) => arm => h("span", { class: "row end" }, text(arm), better[key](arm) ? chip("better", "ok") : null);
+  return table([
+    { label: "Side", render: arm => h("span", { class: "row" }, chip(arm.arm === "variant" ? "B" : "A", arm.arm === "variant" ? "info" : ""), arm.route_name) },
+    { label: "Requests", align: "right", render: arm => fmt.count(arm.requests) },
+    { label: "Errors", align: "right", render: marked("error_rate", arm => fmt.pct(arm.error_rate)) },
+    { label: "p50", align: "right", render: marked("p50_ms", arm => fmt.ms(arm.p50_ms)) },
+    { label: "p95", align: "right", render: marked("p95_ms", arm => fmt.ms(arm.p95_ms)) },
+    { label: "₹ / request", align: "right", render: marked("inr_per_request", arm => fmt.inr(arm.inr_per_request)) },
+    { label: "Fallbacks", align: "right", render: arm => fmt.pct(arm.fallback_rate) },
+    { label: "Cache hits", align: "right", render: arm => fmt.pct(arm.cache_hit_rate) },
+  ], arms);
+}
+
+function abTestCard(teamId, routeNames, experiment, refresh) {
+  const variants = routeNames.filter(name => name !== DEFAULT_ROUTE);
+  const card = h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", { text: "A/B test" }),
+    experiment ? chip(`running · started ${fmt.ago(experiment.started_at)}`, "ok") : chip("off")));
+  if (!variants.length) {
+    card.append(empty("Needs a second route", "Create another route, change what you want to test, then split traffic here."));
+    return card;
+  }
+  const variant = h("select", {}, variants.map(name => h("option", { value: name, selected: name === experiment?.variant_route, text: name })));
+  const percent = h("input", { type: "number", min: 1, max: 99, step: 1, value: experiment?.variant_percent ?? 20 });
+  const errorLine = h("p", { class: "error-text", role: "alert" });
+  const call = (button, path, method, body, message) => busy(button, async () => {
+    errorLine.textContent = "";
+    try {
+      await api(`/api/admin/teams/${teamId}/experiment${path}`, { method, body });
+      toast(message);
+      refresh();
+    } catch (error) { errorLine.textContent = error.message }
+  });
+  const start = h("button", { class: "btn primary", type: "button", text: experiment ? "Update split" : "Start test" });
+  start.addEventListener("click", () => call(start, "", "PUT", { variant_route: variant.value, variant_percent: Number(percent.value) },
+    "A/B split saved. Gateways apply it within seconds."));
+  const actions = [start];
+  if (experiment) {
+    const stop = h("button", { class: "btn", type: "button", text: "Stop test" });
+    stop.addEventListener("click", () => call(stop, "", "DELETE", undefined, "Test stopped. Everyone is on the default route."));
+    const promote = h("button", { class: "btn", type: "button", text: `Make "${experiment.variant_route}" the default` });
+    promote.addEventListener("click", () => call(promote, "/promote", "POST", undefined, "The default route now has B's settings."));
+    actions.unshift(stop, promote);
+  }
+  card.append(
+    h("p", { class: "muted", text: "Requests that do not name a route are split by user (the request's user field, else the session, else the API key), so each person always gets the same side. A new route B starts a fresh test; changing only the share keeps everyone where they are." }),
+    h("div", { class: "form-grid" }, field("Route B", variant), field("Share of users on B (%)", percent)),
+    errorLine, h("div", { class: "row end" }, actions));
+  if (experiment) card.append(comparison(experiment.arms));
+  return card;
+}
+
 export async function render({ windowMinutes, params, navigate, refresh }) {
   const [teams, models] = await Promise.all([
     api(`/api/admin/teams?${query({ window_minutes: windowMinutes })}`),
     api(`/api/admin/models?${query({ window_minutes: windowMinutes })}`),
   ]);
-  const routed = teams.filter(team => team.route);
-  if (!routed.length) return empty("No teams yet", "Create a team first.");
-  const selected = routed.find(team => team.id === params.get("team")) ?? routed[0];
-  const picker = h("select", { "aria-label": "Team" }, routed.map(team => h("option", { value: team.id, selected: team.id === selected.id, text: team.name })));
-  picker.addEventListener("change", () => navigate("routes", { team: picker.value }));
+  if (!teams.length) return empty("No teams yet", "Create a team first.");
+  const team = teams.find(candidate => candidate.id === params.get("team")) ?? teams[0];
+  const [routes, experiment] = await Promise.all([
+    api(`/api/admin/teams/${team.id}/routes`), api(`/api/admin/teams/${team.id}/experiment`),
+  ]);
+  const routeNames = Object.keys(routes);
+  const routeName = routeNames.includes(params.get("route")) ? params.get("route") : DEFAULT_ROUTE;
+  const show = (name, teamId = team.id) => navigate("routes", { team: teamId, route: name });
+  const picker = h("select", { "aria-label": "Team" }, teams.map(item => h("option", { value: item.id, selected: item.id === team.id, text: item.name })));
+  picker.addEventListener("change", () => show(DEFAULT_ROUTE, picker.value));
+  const addRoute = h("button", { class: "btn", type: "button", text: "New route" });
+  addRoute.addEventListener("click", () => newRouteDialog(team.id, routes[routeName], show));
+  const routeLabel = name => name === experiment?.variant_route ? `${name} (B)` : name;
   return [
-    h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", { text: "Team" }), picker)),
-    editor(selected, models, refresh),
+    h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", { text: "Team" }), picker),
+      h("div", { class: "row" }, segmented(routeNames.map(name => [name, routeLabel(name)]), routeName, show), addRoute)),
+    abTestCard(team.id, routeNames, experiment, refresh),
+    editor(team.id, routeName, routes[routeName], models, refresh, () => show(DEFAULT_ROUTE)),
   ];
 }

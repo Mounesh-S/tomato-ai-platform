@@ -4,6 +4,7 @@ import time
 from gateway.guardrails.pii_redaction import PiiRedaction
 from gateway.limits.token_usage import TokenUsage
 from gateway.routing.fallback_executor import ExecutionReport
+from gateway.routing.route_experiment import ExperimentArm
 from gateway.team_lookup import RoutePolicy, TeamContext
 from tomato_common.traces import TraceAttempt, TraceRecord, TraceStatus
 
@@ -28,6 +29,7 @@ class RequestTrace:
         self._started_at = datetime.datetime.now(datetime.UTC)
         self._started_s = time.perf_counter()
         self._route: RoutePolicy | None = None
+        self.experiment_arm: ExperimentArm | None = None
         self._requested_model: str | None = None
         self._stream = False
         self._response_started_ms: float | None = None
@@ -44,10 +46,17 @@ class RequestTrace:
     def cost_micro_inr(self) -> int:
         return self._cost_micro_inr
 
-    def describe_request(self, requested_model: str, stream: bool, route: RoutePolicy) -> None:
+    @property
+    def route_name(self) -> str | None:
+        return self._route.name if self._route else None
+
+    def describe_request(
+        self, requested_model: str, stream: bool, route: RoutePolicy, experiment_arm: ExperimentArm | None = None
+    ) -> None:
         self._requested_model = requested_model
         self._stream = stream
         self._route = route
+        self.experiment_arm = experiment_arm
 
     def mark_response_started(self) -> None:
         self._response_started_ms = self._elapsed_ms()
@@ -122,6 +131,7 @@ class RequestTrace:
             cache_result=self._cache_result,
             prompt_name=self._prompt_name,
             prompt_version=self._prompt_version,
+            experiment_arm=self.experiment_arm.value if self.experiment_arm else None,
         )
 
     def _gateway_overhead_ms(self) -> float | None:

@@ -30,11 +30,17 @@ async def create_chat_completion(
     publish_trace = gateway.trace_publisher.publish
     try:
         options = TomatoOptions(
-            route_name=x_tomato_route, chaos=x_tomato_chaos, cache=x_tomato_cache, prompt=x_tomato_prompt
+            route_name=x_tomato_route,
+            session_id=x_tomato_session,
+            chaos=x_tomato_chaos,
+            cache=x_tomato_cache,
+            prompt=x_tomato_prompt,
         )
         return await ChatCompletionFlow(gateway, team, trace).run(await request.body(), options)
     except GatewayError as error:
         error.headers["X-Tomato-Request-Id"] = trace.request_id
+        if trace.experiment_arm:
+            error.headers["X-Tomato-Experiment-Arm"] = trace.experiment_arm.value
         publish_trace(trace.finish(TraceStatus.ERROR, error.status_code, error.error_type, error.message))
         raise
     except asyncio.CancelledError:

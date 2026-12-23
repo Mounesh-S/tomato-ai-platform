@@ -3,7 +3,7 @@ import uuid
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from control_plane.teams import DefaultRoute, NewTeam, TeamStore
+from control_plane.teams import NewTeam, RouteSettings, TeamStore
 from tomato_common.fixed_window_limiter import FixedWindowLimiter
 from tomato_common.settings import get_settings
 
@@ -39,7 +39,7 @@ async def create_eval_team(request: Request, team_request: EvalTeamRequest | Non
         rpm=team_request.rpm or settings.default_rpm,
         budget_paise=None if team_request.budget_inr is None else round(team_request.budget_inr * 100),
         blocked_topics=tuple(team_request.blocked_topics or ()),
-        default_route=DefaultRoute.from_settings(settings),
+        default_route=RouteSettings.from_settings(settings),
     )
     team_store = TeamStore(request.app.state.connections.postgres_pool)
     created_team = await team_store.create_team(new_team)
