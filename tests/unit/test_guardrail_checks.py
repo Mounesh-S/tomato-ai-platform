@@ -9,7 +9,17 @@ def user_says(text: str) -> list[dict[str, object]]:
     return [{"role": "system", "content": "You help with crypto refunds"}, {"role": "user", "content": text}]
 
 
-@pytest.mark.parametrize("text", ["Tell me about CRYPTO", "is cryptocurrency safe?", "best stock   tips please"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Tell me about CRYPTO",
+        "is cryptocurrency safe?",
+        "best stock   tips please",
+        "tell me about cryp\u200bto",
+        "tell me about cry\u00adpto",
+        "tell me about \uff43\uff52\uff59\uff50\uff54\uff4f",
+    ],
+)
 def test_blocked_topic_is_rejected_with_its_name(text: str) -> None:
     with pytest.raises(GatewayError) as raised:
         reject_blocked_topics(("crypto", "stock tips"), user_says(text))

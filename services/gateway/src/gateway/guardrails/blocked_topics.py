@@ -1,8 +1,12 @@
 import functools
 import re
+import unicodedata
 from typing import Any
 
 from gateway.errors import GatewayError
+
+# Characters that split a word for the matcher but not for the model, like a zero-width space or soft hyphen.
+INVISIBLE_CHARACTERS = re.compile("[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]")
 
 
 @functools.lru_cache(maxsize=1024)
@@ -25,7 +29,8 @@ def user_text(messages: list[dict[str, Any]]) -> str:
             text_parts.append(content)
         elif isinstance(content, list):
             text_parts.extend(part["text"] for part in content if isinstance(part, dict) and "text" in part)
-    return "\n".join(str(part) for part in text_parts)
+    # NFKC turns look-alike forms, such as full-width letters, into plain ones.
+    return INVISIBLE_CHARACTERS.sub("", unicodedata.normalize("NFKC", "\n".join(str(part) for part in text_parts)))
 
 
 def reject_blocked_topics(blocked_topics: tuple[str, ...], messages: list[dict[str, Any]]) -> None:
