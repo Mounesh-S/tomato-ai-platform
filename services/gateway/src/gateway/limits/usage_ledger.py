@@ -12,6 +12,8 @@ logger = logging.getLogger("usage_ledger")
 MAX_QUEUED_ROWS = 10_000
 MAX_BATCH_ROWS = 500
 FLUSH_INTERVAL_S = 1.0
+# About a minute of retries rides out a database restart; a batch that still fails is likely bad data.
+MAX_FLUSH_ATTEMPTS = 60
 
 INSERT_LEDGER_ROW = """
 INSERT INTO usage_ledger (team_id, api_key_id, request_id, provider, model_id,
@@ -50,6 +52,9 @@ class UsageLedger:
         self._postgres_pool = postgres_pool
         self._queued_rows: asyncio.Queue[LedgerRow] = asyncio.Queue(maxsize=MAX_QUEUED_ROWS)
         self._flush_task: asyncio.Task[None] | None = None
+        # The ledger is the source budgets are rebuilt from, so a failed batch is kept and tried again.
+        self._unsaved_batch: list[LedgerRow] = []
+        self._failed_attempts = 0
 
     def start(self) -> None:
         self._flush_task = asyncio.create_task(self._flush_forever())
@@ -80,9 +85,7 @@ class UsageLedger:
                 pass
 
     async def _flush_batch(self) -> int:
-        batch: list[LedgerRow] = []
-        while not self._queued_rows.empty() and len(batch) < MAX_BATCH_ROWS:
-            batch.append(self._queued_rows.get_nowait())
+        batch = self._unsaved_batch or self._next_queued_batch()
         if not batch:
             return 0
         try:
@@ -103,6 +106,18 @@ class UsageLedger:
                     for row in batch
                 ],
             )
-        except (OSError, TimeoutError, asyncpg.PostgresError) as error:
-            logger.error("could not write %d usage ledger rows: %r", len(batch), error)
+        except (OSError, TimeoutError, asyncpg.PostgresError, asyncpg.InterfaceError) as error:
+            self._failed_attempts += 1
+            if self._failed_attempts < MAX_FLUSH_ATTEMPTS:
+                logger.warning("could not write %d usage ledger rows, will retry: %r", len(batch), error)
+                self._unsaved_batch = batch
+                return 0
+            logger.error("dropped %d usage ledger rows after %d tries: %r", len(batch), self._failed_attempts, error)
+        self._unsaved_batch, self._failed_attempts = [], 0
         return len(batch)
+
+    def _next_queued_batch(self) -> list[LedgerRow]:
+        batch: list[LedgerRow] = []
+        while not self._queued_rows.empty() and len(batch) < MAX_BATCH_ROWS:
+            batch.append(self._queued_rows.get_nowait())
+        return batch
