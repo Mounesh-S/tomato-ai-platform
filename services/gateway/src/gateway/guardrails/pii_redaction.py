@@ -1,6 +1,7 @@
 import hashlib
 import re
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -13,6 +14,8 @@ class PiiKind:
     pattern: str
     # Words that announce the value, like "मेरा नाम"; they stay in the text and only the value is hidden.
     cue: str | None = None
+    # A check the regex can't do, like a card's checksum; a match that fails it is left as it is.
+    is_value: Callable[[str], bool] | None = None
 
     @property
     def value_group(self) -> str:
@@ -40,10 +43,21 @@ HINDI_LABEL_CUE = (
 # An address runs to the end of its sentence (a danda, a new line, a closing "है") or the next label.
 ADDRESS_END = rf"(?=\s+है\s*(?:[।.!?]|$)|[\n।|]|[,\s]+(?:{FIELD_LABELS})|$)"
 
+
+def passes_luhn(number: str) -> bool:
+    # The checksum every card number carries, so long order or account numbers are not taken for cards.
+    digits = [int(character) for character in number if character.isdigit()]
+    checksum = sum(digits[-1::-2]) + sum(sum(divmod(2 * digit, 10)) for digit in digits[-2::-2])
+    return checksum % 10 == 0
+
+
 # Where patterns overlap, the first kind that matches names the value; either way it is hidden.
 # Python's \d already matches Devanagari digits; only first-digit ranges need them spelled out.
 PII_KINDS = (
     PiiKind("EMAIL", r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"),
+    # A UPI id is an email without a dot after the @, like asha@okhdfc or 9876543210@ybl.
+    PiiKind("UPI", r"(?<![\w.%+-])[\w.-]{2,256}@[A-Za-z]{2,64}(?![\w.@-])"),
+    PiiKind("CARD", r"(?<![\d-])\d(?:[ -]?\d){12,18}(?![\d-])", is_value=passes_luhn),
     PiiKind("PHONE", r"(?<![\w+])(?:\+?(?:91|९१)[ -]?|[0\u0966])?[6-9६-९](?:[ -]?\d){9}(?!\d)"),
     PiiKind("AADHAAR", r"(?<!\d)[2-9२-९]\d{3}[ -]?\d{4}[ -]?\d{4}(?!\d)"),
     # Any 5 letters, 4 digits, 1 letter: test PANs like ABCDE1234F skip the real holder-type letter.
@@ -53,6 +67,7 @@ PII_KINDS = (
 )
 PII_PATTERN = re.compile("|".join(kind.regex() for kind in PII_KINDS))
 VALUE_GROUPS = {kind.label: kind.value_group for kind in PII_KINDS if kind.cue is not None}
+VALUE_CHECKS = {kind.label: kind.is_value for kind in PII_KINDS if kind.is_value is not None}
 PLACEHOLDER_PATTERN = re.compile(r"\[(?:" + "|".join(kind.label for kind in PII_KINDS) + r")_\d+\]")
 # Text that may be the start of a placeholder cut in half by a stream chunk, like "[PHO" or "[PHONE_1".
 PARTIAL_PLACEHOLDER = re.compile(r"\[[A-Z]*(?:_\d*)?")
@@ -110,8 +125,12 @@ class PiiRedaction:
     def _placeholder_for(self, match: re.Match[str]) -> str:
         label = match.lastgroup or "PII"
         value_group = VALUE_GROUPS.get(label)
+        value = match[value_group] if value_group else match[0]
+        is_value = VALUE_CHECKS.get(label)
+        if is_value is not None and not is_value(value):
+            return match[0]
         cue = match[0][: match.start(value_group) - match.start()] if value_group else ""
-        return cue + self._placeholder_for_value(match[value_group] if value_group else match[0], label)
+        return cue + self._placeholder_for_value(value, label)
 
     def _placeholder_for_value(self, value: str, label: str) -> str:
         placeholder = self._placeholder_by_value.get(value)

@@ -199,3 +199,24 @@ def test_the_user_field_becomes_a_stable_id_that_hides_the_value_and_differs_per
     assert pseudonym == pseudonymous_user(team_a, "asha.k@gmail.com")
     assert pseudonym != pseudonymous_user(team_b, "asha.k@gmail.com")
     assert "asha" not in pseudonym
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("card 4111 1111 1111 1111 expiring", "card [CARD_1] expiring"),
+        ("amex 3782-822463-10005", "amex [CARD_1]"),
+        ("pay asha@okhdfc or 9876543210@ybl", "pay [UPI_1] or [UPI_2]"),
+        ("order 1234567890123456 shipped", "order 1234567890123456 shipped"),
+        ("meet @ 5pm", "meet @ 5pm"),
+    ],
+)
+def test_cards_pass_their_checksum_and_upi_ids_are_masked(text: str, expected: str) -> None:
+    assert PiiRedaction().redact_text(text) == expected
+
+
+def test_a_masked_card_comes_back_whole_in_the_answer() -> None:
+    redaction = PiiRedaction()
+    masked = redaction.redact_text("charge 4111 1111 1111 1111")
+
+    assert redaction.restore_text(masked) == "charge 4111 1111 1111 1111"
