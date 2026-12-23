@@ -111,6 +111,9 @@ services:
       context: .
       dockerfile: infra/python-service.Dockerfile
       args: { PACKAGE: tomato-control-plane, APP: "control_plane.main:app" }
+    environment:
+      <<: *app-environment
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
 
   # Reads traces from Redis and stores them; needs only the databases, so it stays off the edge network.
   trace-worker:

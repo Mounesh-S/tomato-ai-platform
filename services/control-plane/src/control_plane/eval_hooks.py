@@ -39,14 +39,7 @@ async def create_eval_team(request: Request, team_request: EvalTeamRequest | Non
         rpm=team_request.rpm or settings.default_rpm,
         budget_paise=None if team_request.budget_inr is None else round(team_request.budget_inr * 100),
         blocked_topics=tuple(team_request.blocked_topics or ()),
-        default_route=DefaultRoute(
-            strategy=settings.default_route_strategy,
-            timeout_ms=settings.default_route_timeout_ms,
-            max_retries=settings.default_route_max_retries,
-            cache_enabled=True,
-            cache_threshold=settings.default_cache_threshold,
-            cache_ttl_s=settings.default_cache_ttl_s,
-        ),
+        default_route=DefaultRoute.from_settings(settings),
     )
     team_store = TeamStore(request.app.state.connections.postgres_pool)
     created_team = await team_store.create_team(new_team)

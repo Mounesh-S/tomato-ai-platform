@@ -1,6 +1,8 @@
 from gateway.routing.latency import LatencyKind, LatencyTracker
 from gateway.routing.route_planner import RoutePlanner
+from gateway.routing.strategies import ROUTING_STRATEGIES
 from tests.unit.helpers import make_model, make_route
+from tomato_common.routing_names import ROUTING_STRATEGY_NAMES
 
 CHEAP = make_model("cheap", "alpha", usd_per_million=0.1, quality_score=40)
 MIDDLE = make_model("middle", "beta", usd_per_million=1.0, quality_score=70)
@@ -50,3 +52,7 @@ def test_fallback_outside_the_route_tries_the_quickest_model_first() -> None:
 def test_unknown_strategy_falls_back_to_cheapest() -> None:
     planner = RoutePlanner(ALL_MODELS, LatencyTracker())
     assert planned_ids(planner, "auto", "no-such-strategy") == ["cheap", "middle", "smart"]
+
+
+def test_shared_strategy_names_match_the_gateway_registry() -> None:
+    assert set(ROUTING_STRATEGY_NAMES) == set(ROUTING_STRATEGIES)

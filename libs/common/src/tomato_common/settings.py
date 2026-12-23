@@ -73,6 +73,12 @@ class Settings(BaseSettings):
     eval_runner_rpm: int = 600
 
     control_plane_internal_url: str = "http://control-plane:8000"
+
+    # Admin console: off while ADMIN_PASSWORD is empty.
+    admin_password: SecretStr = SecretStr("")
+    admin_session_ttl_s: int = 8 * 3600
+    admin_login_attempts_per_window: int = 10
+    admin_login_window_s: int = 600
     refund_agent_team: str = "refund-agent"
     refund_agent_rpm: int = 120
     # Caps what the public demo page can spend in a month.

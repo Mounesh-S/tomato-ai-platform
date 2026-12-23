@@ -9,6 +9,8 @@ from enum import StrEnum
 
 import redis.asyncio as aioredis
 
+from tomato_common.routing_names import breaker_state_key
+
 logger = logging.getLogger("circuit_breaker")
 
 SNAPSHOT_REFRESH_INTERVAL_S = 0.5
@@ -180,7 +182,7 @@ class CircuitBreaker:
 
     @staticmethod
     def _state_key(model_id: str) -> str:
-        return f"breaker:{model_id}:state"
+        return breaker_state_key(model_id)
 
     @staticmethod
     def _window_key(model_id: str) -> str:

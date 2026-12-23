@@ -1,9 +1,26 @@
+import datetime
 import uuid
 from dataclasses import dataclass
 
 import asyncpg
 
-from tomato_common.api_keys import generate_api_key
+from tomato_common.api_keys import IssuedKey, generate_api_key, issue_api_key
+from tomato_common.settings import Settings
+
+UPDATE_TEAM_LIMITS = """
+UPDATE teams SET budget_paise = $2, token_budget = $3, blocked_topics = $4 WHERE id = $1 RETURNING id
+"""
+UPDATE_DEFAULT_ROUTE = """
+UPDATE routes SET strategy = $2, candidates = $3, timeout_ms = $4, max_retries = $5, cache_enabled = $6,
+                  cache_threshold = $7, cache_ttl_s = $8, updated_at = now()
+WHERE team_id = $1 AND name = 'default' RETURNING id
+"""
+LIST_TEAM_KEYS = """
+SELECT id, prefix, rpm, created_at, revoked_at FROM api_keys WHERE team_id = $1 ORDER BY created_at DESC LIMIT 200
+"""
+REVOKE_TEAM_KEY = """
+UPDATE api_keys SET revoked_at = now() WHERE id = $1 AND team_id = $2 AND revoked_at IS NULL RETURNING id
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -14,6 +31,34 @@ class DefaultRoute:
     cache_enabled: bool
     cache_threshold: float
     cache_ttl_s: int
+    candidates: tuple[str, ...] = ()
+
+    @classmethod
+    def from_settings(cls, settings: Settings) -> "DefaultRoute":
+        return cls(
+            strategy=settings.default_route_strategy,
+            timeout_ms=settings.default_route_timeout_ms,
+            max_retries=settings.default_route_max_retries,
+            cache_enabled=True,
+            cache_threshold=settings.default_cache_threshold,
+            cache_ttl_s=settings.default_cache_ttl_s,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class TeamLimits:
+    budget_paise: int | None
+    token_budget: int | None
+    blocked_topics: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class TeamKey:
+    key_id: uuid.UUID
+    prefix: str
+    rpm: int | None
+    created_at: datetime.datetime
+    revoked_at: datetime.datetime | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,8 +105,8 @@ class TeamStore:
             await connection.execute(
                 """
                 INSERT INTO routes (team_id, name, strategy, timeout_ms, max_retries,
-                                    cache_enabled, cache_threshold, cache_ttl_s)
-                VALUES ($1, 'default', $2, $3, $4, $5, $6, $7)
+                                    cache_enabled, cache_threshold, cache_ttl_s, candidates)
+                VALUES ($1, 'default', $2, $3, $4, $5, $6, $7, $8)
                 """,
                 team_id,
                 route.strategy,
@@ -70,5 +115,39 @@ class TeamStore:
                 route.cache_enabled,
                 route.cache_threshold,
                 route.cache_ttl_s,
+                list(route.candidates),
             )
         return CreatedTeam(team_id=team_id, plain_api_key=api_key.plain_key)
+
+    async def update_limits(self, team_id: uuid.UUID, limits: TeamLimits) -> bool:
+        updated = await self._postgres_pool.fetchval(
+            UPDATE_TEAM_LIMITS, team_id, limits.budget_paise, limits.token_budget, list(limits.blocked_topics)
+        )
+        return updated is not None
+
+    async def update_route(self, team_id: uuid.UUID, route: DefaultRoute) -> bool:
+        updated = await self._postgres_pool.fetchval(
+            UPDATE_DEFAULT_ROUTE,
+            team_id,
+            route.strategy,
+            list(route.candidates),
+            route.timeout_ms,
+            route.max_retries,
+            route.cache_enabled,
+            route.cache_threshold,
+            route.cache_ttl_s,
+        )
+        return updated is not None
+
+    async def list_keys(self, team_id: uuid.UUID) -> list[TeamKey]:
+        key_rows = await self._postgres_pool.fetch(LIST_TEAM_KEYS, team_id)
+        return [
+            TeamKey(key_row["id"], key_row["prefix"], key_row["rpm"], key_row["created_at"], key_row["revoked_at"])
+            for key_row in key_rows
+        ]
+
+    async def add_key(self, team_id: uuid.UUID, rpm: int) -> IssuedKey:
+        return await issue_api_key(self._postgres_pool, team_id, rpm)
+
+    async def revoke_key(self, team_id: uuid.UUID, key_id: uuid.UUID) -> bool:
+        return await self._postgres_pool.fetchval(REVOKE_TEAM_KEY, key_id, team_id) is not None
