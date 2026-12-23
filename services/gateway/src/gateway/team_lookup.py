@@ -8,6 +8,7 @@ import orjson
 
 from gateway.errors import GatewayError, invalid_request
 from gateway.routing.route_experiment import ExperimentArm, RouteExperiment
+from gateway.routing.shadow_runner import ShadowTest
 from tomato_common.api_keys import hash_api_key, key_from_authorization_header
 
 DEFAULT_ROUTE_NAME = "default"
@@ -20,7 +21,8 @@ FIND_TEAM_BY_KEY_HASH = """
 SELECT k.id AS api_key_id, k.rpm, t.id AS team_id, t.name AS team_name,
        t.token_budget, t.budget_paise, t.blocked_topics,
        COALESCE((SELECT json_agg(r) FROM routes r WHERE r.team_id = t.id), '[]') AS routes,
-       (SELECT row_to_json(e) FROM route_experiments e WHERE e.team_id = t.id) AS experiment
+       (SELECT row_to_json(e) FROM route_experiments e WHERE e.team_id = t.id) AS experiment,
+       (SELECT row_to_json(s) FROM shadow_tests s WHERE s.team_id = t.id) AS shadow_test
 FROM api_keys k JOIN teams t ON t.id = k.team_id
 WHERE k.key_hash = $1 AND k.revoked_at IS NULL
 """
@@ -49,6 +51,7 @@ class TeamContext:
     blocked_topics: tuple[str, ...]
     routes: dict[str, RoutePolicy]
     experiment: RouteExperiment | None = None
+    shadow_test: ShadowTest | None = None
 
     def choose_route(self, route_name: str | None, subject: str) -> tuple[RoutePolicy, ExperimentArm | None]:
         # A route the client names wins; only unnamed traffic takes part in the A/B test.
@@ -140,6 +143,7 @@ class TeamLookup:
             blocked_topics=tuple(team_row["blocked_topics"]),
             routes=routes,
             experiment=experiment_from(team_row["experiment"]),
+            shadow_test=shadow_test_from(team_row["shadow_test"]),
         )
 
 
@@ -148,3 +152,10 @@ def experiment_from(experiment_json: str | None) -> RouteExperiment | None:
         return None
     experiment = orjson.loads(experiment_json)
     return RouteExperiment(experiment["variant_route"], experiment["variant_percent"], experiment["started_at"])
+
+
+def shadow_test_from(shadow_json: str | None) -> ShadowTest | None:
+    if shadow_json is None:
+        return None
+    shadow_test = orjson.loads(shadow_json)
+    return ShadowTest(shadow_test["model_id"], shadow_test["sample_percent"])

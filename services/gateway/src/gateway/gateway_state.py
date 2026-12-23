@@ -17,6 +17,7 @@ from gateway.routing.circuit_breaker import BreakerSettings, CircuitBreaker
 from gateway.routing.fallback_executor import FallbackExecutor
 from gateway.routing.latency import LatencyTracker
 from gateway.routing.route_planner import RoutePlanner
+from gateway.routing.shadow_runner import ShadowRunner
 from gateway.team_lookup import TeamLookup
 from gateway.tracing.trace_publisher import TracePublisher
 from tomato_common.connections import Connections
@@ -37,6 +38,7 @@ class GatewayState:
     cache_max_temperature: float
     provider_adapters: dict[str, ProviderAdapter]
     chaos_header_enabled: bool
+    shadow_runner: ShadowRunner
 
 
 @asynccontextmanager
@@ -78,6 +80,14 @@ async def set_up_gateway(app: FastAPI, connections: Connections) -> AsyncIterato
         ),
         settings.cache_cleanup_interval_s,
     )
+    shadow_runner = ShadowRunner(
+        connections.postgres_pool,
+        provider_adapters,
+        {model.id: model for model in provider_catalog.enabled_models()},
+        provider_catalog.usd_to_inr,
+        settings.shadow_timeout_s,
+        settings.shadow_max_in_flight,
+    )
     app.state.gateway = GatewayState(
         provider_catalog=provider_catalog,
         team_lookup=team_lookup,
@@ -102,6 +112,7 @@ async def set_up_gateway(app: FastAPI, connections: Connections) -> AsyncIterato
         cache_max_temperature=settings.cache_max_temperature,
         provider_adapters=provider_adapters,
         chaos_header_enabled=settings.chaos_header_enabled,
+        shadow_runner=shadow_runner,
     )
     try:
         await config_watcher.start()
@@ -111,6 +122,7 @@ async def set_up_gateway(app: FastAPI, connections: Connections) -> AsyncIterato
         response_cache.start()
         yield
     finally:
+        await shadow_runner.stop()
         await response_cache.stop()
         await usage_limiter.wait_for_settlements()
         await trace_publisher.stop()

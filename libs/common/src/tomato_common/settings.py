@@ -67,6 +67,9 @@ class Settings(BaseSettings):
     embedding_threads: int = 2
     # About 6 ms each on 2 CPUs, so at most ~12 ms of waiting before the cache steps aside.
     embedding_max_pending: int = 2
+    shadow_timeout_s: float = 30.0
+    # Shadow calls in flight per gateway; beyond this a sampled request is simply not shadowed.
+    shadow_max_in_flight: int = 4
 
     gateway_internal_url: str = "http://gateway:8000"
     eval_concurrency: int = 4

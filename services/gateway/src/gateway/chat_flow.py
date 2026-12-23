@@ -19,6 +19,7 @@ from gateway.prompts.prompt_template import render_messages
 from gateway.providers.base import ChatBody
 from gateway.routing.chaos import parse_chaos_header
 from gateway.routing.fallback_executor import ExecutionReport
+from gateway.routing.shadow_runner import MainAnswer, answer_text_in, tool_names_in
 from gateway.sse import StreamOutcome, StreamSummary, completion_as_chunks, relay_as_sse, replay_as_sse
 from gateway.team_lookup import RoutePolicy, TeamContext
 from gateway.tracing.request_trace import RequestTrace
@@ -109,6 +110,7 @@ class ChatCompletionFlow:
             # Saved before replying, so a repeat sent the moment this answer arrives finds it.
             await self._gateway.response_cache.save(self._team.team_id, prepared.cache_key, cache_lookup, completion)
         self._gateway.trace_publisher.publish(self._trace.finish(TraceStatus.OK, 200))
+        self._shadow(prepared, answer_text_in(completion), tool_names_in(completion))
         headers = answer_headers(self._trace, reservation, cache_lookup)
         return answer_response(completion, prepared, headers)
 
@@ -216,6 +218,18 @@ class ChatCompletionFlow:
         prepared.redaction.restore_completion(completion)
         return completion
 
+    def _shadow(self, prepared: PreparedChat, answer_text: str | None, tool_names: frozenset[str] | None) -> None:
+        # Compared as the model saw it: the caller's copy has real values where the shadow has placeholders.
+        main_answer = MainAnswer(
+            request_id=self._trace.request_id,
+            model_id=self._trace.execution_report.answering_model.id,
+            text=prepared.redaction.redact_text(answer_text) if answer_text else None,
+            tool_names=tool_names,
+        )
+        self._gateway.shadow_runner.maybe_shadow(
+            self._team.team_id, self._team.shadow_test, prepared.chat_body, main_answer, prepared.answer_check
+        )
+
     async def _stream_answer(
         self, prepared: PreparedChat, reservation: Reservation, cache_lookup: CacheLookup | None
     ) -> Response:
@@ -244,6 +258,8 @@ class ChatCompletionFlow:
             trace.add_usage(token_usage, accounting.settle(reservation, report.answering_model, token_usage))
             if stream_summary.outcome is StreamOutcome.COMPLETED and stream_summary.answer_text:
                 save_streamed_answer(stream_summary, first_chunk)
+            if stream_summary.outcome is StreamOutcome.COMPLETED:
+                self._shadow(prepared, stream_summary.answer_text, None)
             trace_status, http_status = STREAM_OUTCOME_TRACE_STATUS[stream_summary.outcome]
             error_type = None if trace_status is TraceStatus.OK else stream_summary.outcome.value
             publish_trace.publish(trace.finish(trace_status, http_status, error_type, stream_summary.error_message))

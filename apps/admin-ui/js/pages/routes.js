@@ -175,6 +175,49 @@ function abTestCard(teamId, routeNames, experiment, refresh) {
   return card;
 }
 
+function shadowCard(teamId, models, shadow, refresh) {
+  const card = h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", { text: "Shadow test" }),
+    shadow ? chip(`running · started ${fmt.ago(shadow.started_at)}`, "ok") : chip("off")));
+  const model = h("select", {}, models.map(item => h("option", { value: item.id, selected: item.id === shadow?.model_id, text: item.id })));
+  const percent = h("input", { type: "number", min: 1, max: 100, step: 1, value: shadow?.sample_percent ?? 10 });
+  const errorLine = h("p", { class: "error-text", role: "alert" });
+  const call = (button, method, body, message) => busy(button, async () => {
+    errorLine.textContent = "";
+    try {
+      await api(`/api/admin/teams/${teamId}/shadow`, { method, body });
+      toast(message);
+      refresh();
+    } catch (error) { errorLine.textContent = error.message }
+  });
+  const save = h("button", { class: "btn primary", type: "button", text: shadow ? "Update" : "Start shadowing" });
+  save.addEventListener("click", () => call(save, "PUT", { model_id: model.value, sample_percent: Number(percent.value) },
+    "Shadow test saved. Gateways apply it within seconds."));
+  const stop = shadow ? h("button", { class: "btn", type: "button", text: "Stop" }) : null;
+  stop?.addEventListener("click", () => call(stop, "DELETE", undefined, "Shadow test stopped."));
+  card.append(
+    h("p", { class: "muted", text: "After a caller has their answer, a sample of the same requests (with personal data still masked) goes to this model in the background. Callers never see it; only its numbers are kept, not its answers. Its cost is shown here and is not charged to the team." }),
+    h("div", { class: "form-grid" }, field("Shadow model", model), field("Share of answered requests (%)", percent)),
+    errorLine, h("div", { class: "row end" }, stop, save));
+  if (!shadow) return card;
+  if (!shadow.requests) {
+    card.append(empty("No shadowed requests yet", "Numbers appear as sampled requests are answered."));
+    return card;
+  }
+  const sides = [{ side: "Live answer", ...shadow.main }, { side: shadow.model_id, ...shadow.shadow }];
+  card.append(
+    h("div", { class: "row" }, chip(`${fmt.count(shadow.requests)} requests compared`),
+      shadow.agreement !== null ? chip(`agreement ${fmt.pct(shadow.agreement)}`, shadow.agreement >= 0.6 ? "ok" : "warn") : null,
+      shadow.schema_pass_rate !== null ? chip(`schema passed ${fmt.pct(shadow.schema_pass_rate)}`, shadow.schema_pass_rate >= 0.95 ? "ok" : "warn") : null),
+    table([
+      { label: "Side", render: row => row.side },
+      { label: "Success", align: "right", render: row => fmt.pct(row.success_rate) },
+      { label: "p50", align: "right", render: row => fmt.ms(row.p50_ms) },
+      { label: "p95", align: "right", render: row => fmt.ms(row.p95_ms) },
+      { label: "₹ / request", align: "right", render: row => fmt.inr(row.inr_per_request) },
+    ], sides));
+  return card;
+}
+
 export async function render({ windowMinutes, params, navigate, refresh }) {
   const [teams, models] = await Promise.all([
     api(`/api/admin/teams?${query({ window_minutes: windowMinutes })}`),
@@ -182,8 +225,8 @@ export async function render({ windowMinutes, params, navigate, refresh }) {
   ]);
   if (!teams.length) return empty("No teams yet", "Create a team first.");
   const team = teams.find(candidate => candidate.id === params.get("team")) ?? teams[0];
-  const [routes, experiment] = await Promise.all([
-    api(`/api/admin/teams/${team.id}/routes`), api(`/api/admin/teams/${team.id}/experiment`),
+  const [routes, experiment, shadow] = await Promise.all([
+    api(`/api/admin/teams/${team.id}/routes`), api(`/api/admin/teams/${team.id}/experiment`), api(`/api/admin/teams/${team.id}/shadow`),
   ]);
   const routeNames = Object.keys(routes);
   const routeName = routeNames.includes(params.get("route")) ? params.get("route") : DEFAULT_ROUTE;
@@ -197,6 +240,7 @@ export async function render({ windowMinutes, params, navigate, refresh }) {
     h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", { text: "Team" }), picker),
       h("div", { class: "row" }, segmented(routeNames.map(name => [name, routeLabel(name)]), routeName, show), addRoute)),
     abTestCard(team.id, routeNames, experiment, refresh),
+    shadowCard(team.id, models, shadow, refresh),
     editor(team.id, routeName, routes[routeName], models, refresh, () => show(DEFAULT_ROUTE)),
   ];
 }
