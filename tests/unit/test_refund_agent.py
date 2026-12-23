@@ -5,7 +5,17 @@ import orjson
 from pydantic import BaseModel
 
 from refund_agent.agent_tools import AgentToolbox, ToolResult
-from refund_agent.refund_agent import AssistantTurn, ChatHistory, Decision, RefundAgent, ToolCall, recent_turns
+from refund_agent.refund_agent import (
+    AgentReply,
+    AgentStep,
+    AssistantTurn,
+    ChatHistory,
+    Decision,
+    RefundAgent,
+    ToolCall,
+    ToolStarted,
+    recent_turns,
+)
 
 
 class OrderIdArguments(BaseModel):
@@ -101,3 +111,11 @@ def test_history_is_cut_only_where_a_customer_message_starts() -> None:
     kept = recent_turns(messages)
     assert kept[0]["role"] == "user"
     assert len(kept) <= 40
+
+
+async def test_run_reports_each_tool_as_it_starts_and_finishes() -> None:
+    model = ScriptedModel(
+        [AssistantTurn(None, [ToolCall("c1", "issue_refund", '{"order_id": "1042"}')]), final("Done", "refunded")]
+    )
+    events = [event async for event in make_agent(model, FakeIssueRefund()).run("s1", "refund 1042")]
+    assert [type(event) for event in events] == [ToolStarted, AgentStep, AgentReply]

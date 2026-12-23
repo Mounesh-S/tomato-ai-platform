@@ -35,7 +35,9 @@
 	}
 
 	handle /agent* {
-		reverse_proxy refund-agent:8000
+		reverse_proxy refund-agent:8000 {
+			flush_interval -1
+		}
 	}
 
 	handle /api/* {

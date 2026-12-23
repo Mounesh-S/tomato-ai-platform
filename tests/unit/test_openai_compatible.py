@@ -20,6 +20,7 @@ def provider_answering(
     unsupported_params: tuple[str, ...] = (),
     json_format_with_tools: bool = True,
     model_failure_codes: tuple[str, ...] = (),
+    param_values: dict[str, dict[str, str]] | None = None,
 ) -> OpenAICompatibleProvider:
     config = ProviderConfig(
         name="fake",
@@ -28,6 +29,7 @@ def provider_answering(
         unsupported_params=unsupported_params,
         json_format_with_tools=json_format_with_tools,
         model_failure_codes=model_failure_codes,
+        param_values=param_values or {},
     )
     return OpenAICompatibleProvider(config, connect_timeout_s=1, max_connections=1, transport=handler)
 
@@ -81,6 +83,19 @@ def test_tool_calls_from_another_model_get_the_signature_stand_in() -> None:
     assert calls[0] == signed
     assert calls[1]["extra_content"]["google"]["thought_signature"] == "stand-in"
     assert "extra_content" not in messages[1]["tool_calls"][1]
+
+
+async def test_values_the_provider_spells_differently_are_translated() -> None:
+    sent_bodies: list[dict[str, object]] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent_bodies.append(orjson.loads(request.content))
+        return httpx.Response(200, json={"choices": []})
+
+    provider = provider_answering(httpx.MockTransport(answer), param_values={"reasoning_effort": {"none": "low"}})
+    await provider.complete({"messages": [], "reasoning_effort": "none"}, MODEL, 5)
+    await provider.complete({"messages": [], "reasoning_effort": "high"}, MODEL, 5)
+    assert [body["reasoning_effort"] for body in sent_bodies] == ["low", "high"]
 
 
 async def test_stream_fills_tool_call_index_and_groq_usage() -> None:

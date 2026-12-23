@@ -95,6 +95,7 @@ class OpenAICompatibleProvider:
         self._json_format_with_tools = config.json_format_with_tools
         self._model_failure_codes = frozenset(config.model_failure_codes)
         self._thought_signature_placeholder = config.thought_signature_placeholder
+        self._param_values = config.param_values
         self._connect_timeout_s = connect_timeout_s
         self._http_client = httpx.AsyncClient(
             base_url=config.base_url.rstrip("/") + "/",
@@ -150,6 +151,10 @@ class OpenAICompatibleProvider:
 
     def _provider_body(self, chat_body: ChatBody, model: ModelConfig, *, stream: bool) -> ChatBody:
         provider_body = {name: value for name, value in chat_body.items() if name not in self._unsupported_params}
+        for name, provider_values in self._param_values.items():
+            value = provider_body.get(name)
+            if isinstance(value, str) and value in provider_values:
+                provider_body[name] = provider_values[value]
         if not self._json_format_with_tools and provider_body.get("tools"):
             # The format is still enforced: the gateway checks the final answer and repairs it once.
             provider_body.pop("response_format", None)

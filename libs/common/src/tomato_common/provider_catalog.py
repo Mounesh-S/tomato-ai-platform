@@ -28,6 +28,8 @@ class ProviderConfig(BaseModel):
     model_failure_codes: tuple[str, ...] = ()
     # Gemini wants a thought_signature on every earlier tool call; calls made by other models get this stand-in.
     thought_signature_placeholder: str | None = None
+    # Values a provider spells differently, e.g. {reasoning_effort: {none: low}}.
+    param_values: dict[str, dict[str, str]] = {}
 
     @property
     def api_key(self) -> str:

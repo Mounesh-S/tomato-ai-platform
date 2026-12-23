@@ -5,14 +5,23 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import openai
+import orjson
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, StreamingResponse
 from openai import AsyncOpenAI
 from pydantic import BaseModel, Field
 
 from refund_agent.agent_setup import PROMPT_NAME, AgentSetup
 from refund_agent.agent_tools import shop_toolbox
-from refund_agent.refund_agent import ChatHistory, GatewayChatModel, RefundAgent
+from refund_agent.refund_agent import (
+    AgentEvent,
+    AgentReply,
+    AgentStep,
+    ChatHistory,
+    GatewayChatModel,
+    RefundAgent,
+    ToolStarted,
+)
 from refund_agent.shop_store import ShopStore
 from tomato_common.connections import Connections
 from tomato_common.fixed_window_limiter import FixedWindowLimiter
@@ -22,6 +31,7 @@ from tomato_common.settings import get_settings
 CHAT_PAGE = (Path(__file__).parent / "static" / "chat.html").read_text()
 # An eval-style retry would double the cost of a public demo, so the SDK does not retry.
 GATEWAY_TIMEOUT_S = 90.0
+EVENT_NAMES: dict[type, str] = {ToolStarted: "tool_started", AgentStep: "tool_finished", AgentReply: "reply"}
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -77,20 +87,50 @@ async def show_chat_page() -> HTMLResponse:
     return HTMLResponse(CHAT_PAGE)
 
 
-@app.post("/agent/api/chat")
-async def chat(
-    request: Request, chat_message: ChatMessage, agent_state: Annotated[AgentState, Depends(get_agent_state)]
-) -> dict[str, Any]:
+async def check_visitor_limit(request: Request, agent_state: AgentState) -> None:
     # The page is public, so each visitor gets a fair share of the demo's budget.
     limit_check = await agent_state.visitor_limiter.check(request.client.host if request.client else "unknown")
     if not limit_check.allowed:
         raise HTTPException(
             429, "Too many messages from this address; try later", {"Retry-After": str(limit_check.retry_after_s)}
         )
+
+
+def gateway_error_text(error: openai.APIError) -> str:
+    if isinstance(error, openai.RateLimitError):
+        return "The demo is busy or has used its budget; please try again later"
+    return f"The AI service had a problem: {type(error).__name__}"
+
+
+def event_line(event: AgentEvent) -> bytes:
+    return orjson.dumps({"event": EVENT_NAMES[type(event)], **dataclasses.asdict(event)}) + b"\n"
+
+
+@app.post("/agent/api/chat")
+async def chat(
+    request: Request, chat_message: ChatMessage, agent_state: Annotated[AgentState, Depends(get_agent_state)]
+) -> dict[str, Any]:
+    await check_visitor_limit(request, agent_state)
     try:
         agent_reply = await agent_state.refund_agent.reply(chat_message.session_id, chat_message.message)
-    except openai.RateLimitError as error:
-        raise HTTPException(429, "The demo is busy or has used its budget; please try again later") from error
     except openai.APIError as error:
-        raise HTTPException(502, f"The AI service had a problem: {type(error).__name__}") from error
+        status = 429 if isinstance(error, openai.RateLimitError) else 502
+        raise HTTPException(status, gateway_error_text(error)) from error
     return dataclasses.asdict(agent_reply)
+
+
+@app.post("/agent/api/chat/stream")
+async def chat_live(
+    request: Request, chat_message: ChatMessage, agent_state: Annotated[AgentState, Depends(get_agent_state)]
+) -> StreamingResponse:
+    # One JSON line per event, so the page can show each tool while the agent is still working.
+    await check_visitor_limit(request, agent_state)
+
+    async def event_lines() -> AsyncIterator[bytes]:
+        try:
+            async for event in agent_state.refund_agent.run(chat_message.session_id, chat_message.message):
+                yield event_line(event)
+        except openai.APIError as error:
+            yield orjson.dumps({"event": "error", "detail": gateway_error_text(error)}) + b"\n"
+
+    return StreamingResponse(event_lines(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})

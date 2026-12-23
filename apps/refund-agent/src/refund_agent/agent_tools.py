@@ -7,6 +7,7 @@ from refund_agent.refund_policy import RefundReason, check_eligibility
 from refund_agent.shop_store import ShopStore, rupees
 
 ORDER_ID_PATTERN = r"^\d{3,10}$"
+ORDER_SUMMARY_FIELDS = ("status", "total_inr", "delivered_days_ago", "delivery_delay_days", "items")
 PHONE_DIGITS = 10
 
 ToolResult = dict[str, Any]
@@ -82,7 +83,9 @@ class CheckRefundEligibility:
         if order is None:
             return {"error": f"no order {arguments.order_id}"}
         eligibility = check_eligibility(order.facts, arguments.reason)
+        # The order summary comes along, so the model needs no separate lookup first.
         return {
+            "order": {key: order.details[key] for key in ORDER_SUMMARY_FIELDS},
             "eligible": eligibility.eligible,
             "needs_human_approval": eligibility.needs_human,
             "refund_inr": rupees(eligibility.amount_paise),
@@ -127,8 +130,8 @@ class EscalateToHuman:
     async def run(self, arguments: EscalationArguments) -> ToolResult:
         if await self._shop_store.find_order(arguments.order_id) is None:
             return {"error": f"no order {arguments.order_id}"}
-        ticket_id = await self._shop_store.record_escalation(arguments.order_id, arguments.reason)
-        return {"escalated": True, "ticket_id": str(ticket_id)}
+        ticket_id, is_new = await self._shop_store.record_escalation(arguments.order_id, arguments.reason)
+        return {"escalated": True, "ticket_id": str(ticket_id), "already_open": not is_new}
 
 
 class AgentToolbox:

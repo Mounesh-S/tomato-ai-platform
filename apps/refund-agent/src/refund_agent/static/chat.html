@@ -2,131 +2,756 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Tomato refund assistant</title>
+<meta name="description" content="Chat with Tomato's refund assistant: it checks orders in a demo shop, follows the refund rules, and refunds or hands over to a person, showing every step live.">
+<meta name="theme-color" content="#e5322d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='18' r='12' fill='%23e5322d'/%3E%3Cpath d='M16 6c-2-3-6-3-7-1 3 0 5 1 7 3 2-2 4-3 7-3-1-2-5-2-7 1z' fill='%232f9e44'/%3E%3C/svg%3E">
 <style>
-  :root { --ink: #1f2328; --muted: #656d76; --line: #d0d7de; --accent: #d1242f; --soft: #f6f8fa; }
-  * { box-sizing: border-box; }
-  body { margin: 0; font: 15px/1.5 system-ui, sans-serif; color: var(--ink); background: #fff; }
-  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 140px; }
-  h1 { font-size: 20px; margin: 0 0 4px; }
-  .lead { color: var(--muted); margin: 0 0 16px; }
-  .examples { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
-  .examples button { border: 1px solid var(--line); background: var(--soft); border-radius: 16px; padding: 6px 12px; cursor: pointer; font: inherit; font-size: 13px; }
-  .message { margin: 12px 0; padding: 10px 14px; border-radius: 10px; max-width: 85%; white-space: pre-wrap; }
-  .customer { background: var(--soft); margin-left: auto; }
-  .agent { border: 1px solid var(--line); }
-  .decision { display: inline-block; margin-top: 6px; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 10px; background: #ddf4ff; }
-  .decision.refunded { background: #dafbe1; } .decision.escalated { background: #fff8c5; } .decision.denied { background: #ffebe9; }
-  details { margin-top: 6px; font-size: 13px; color: var(--muted); }
-  pre { white-space: pre-wrap; word-break: break-word; background: var(--soft); padding: 8px; border-radius: 6px; margin: 4px 0; }
-  form { position: fixed; bottom: 0; left: 0; right: 0; background: #fff; border-top: 1px solid var(--line); padding: 12px 16px; }
-  .composer { max-width: 760px; margin: 0 auto; display: flex; gap: 8px; }
-  input { flex: 1; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
-  button.send, button.reset { border: 0; border-radius: 8px; padding: 0 16px; font: inherit; cursor: pointer; }
-  button.send { background: var(--accent); color: #fff; } button.reset { background: var(--soft); }
-  button:disabled { opacity: .5; cursor: wait; }
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#f5f5f7, #0e0e11);
+    --panel: light-dark(#ffffff, #17171b);
+    --raised: light-dark(#f4f4f6, #212127);
+    --ink: light-dark(#141418, #f2f2f5);
+    --muted: light-dark(#63636d, #a3a3ad);
+    --line: light-dark(#e3e3e8, #2b2b32);
+    --brand: #e5322d;
+    --brand-deep: #c41f1b;
+    --brand-soft: light-dark(#fdebea, #3a1614);
+    --ok: light-dark(#11743a, #52d084);
+    --ok-soft: light-dark(#e4f5ea, #0f2918);
+    --warn: light-dark(#8f5400, #f3b64d);
+    --warn-soft: light-dark(#fff3d6, #2e220f);
+    --no: light-dark(#b42318, #ff8c82);
+    --no-soft: light-dark(#fdeceb, #331513);
+    --shadow: 0 1px 2px rgb(0 0 0 / .05), 0 10px 30px rgb(0 0 0 / .07);
+    --ease: cubic-bezier(.2, .8, .2, 1);
+  }
+  :root[data-theme=light] { color-scheme: light }
+  :root[data-theme=dark] { color-scheme: dark }
+  * { box-sizing: border-box; min-width: 0 }
+  html, body { height: 100% }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink); overflow: hidden;
+    font: 16px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, textarea { font: inherit; color: inherit }
+  button { cursor: pointer; -webkit-tap-highlight-color: transparent }
+  :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px }
+  svg { flex: none }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+
+  .app { height: 100%; display: grid; grid-template-columns: 320px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) }
+  aside {
+    background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto;
+    padding: 22px 18px; display: flex; flex-direction: column; gap: 26px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; padding: 0 4px }
+  aside h2 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 10px; padding: 0 4px }
+  .case {
+    width: 100%; text-align: left; background: none; border: 1px solid var(--line); border-radius: 12px;
+    padding: 11px 12px; display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 1px 8px; margin-bottom: 8px;
+    transition: border-color .2s, background .2s, transform .2s var(--ease);
+  }
+  .case:hover { border-color: var(--brand); background: var(--brand-soft) }
+  .case:active { transform: scale(.98) }
+  .case .num { grid-row: span 2; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--muted); padding-top: 1px }
+  .case .item { font-weight: 600; font-size: 15px }
+  .case .what { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center }
+  .tag { font-size: 12px; font-weight: 600; padding: 0 8px; border-radius: 99px; line-height: 20px }
+  .tag.ok { background: var(--ok-soft); color: var(--ok) }
+  .tag.warn { background: var(--warn-soft); color: var(--warn) }
+  .tag.no { background: var(--no-soft); color: var(--no) }
+  .tag.info { background: var(--raised); color: var(--muted) }
+  .flow { list-style: none; margin: 0; padding: 0 4px }
+  .flow li { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; font-size: 14px; color: var(--muted); padding-bottom: 14px; position: relative }
+  .flow li::before {
+    content: attr(data-n); width: 26px; height: 26px; border-radius: 50%; background: var(--raised);
+    display: grid; place-items: center; font-size: 12px; font-weight: 700; color: var(--ink);
+  }
+  .flow li:not(:last-child)::after { content: ""; position: absolute; left: 12.5px; top: 30px; bottom: 2px; width: 1px; background: var(--line) }
+  .flow b { color: var(--ink); font-weight: 600 }
+  .note { font-size: 13px; color: var(--muted); margin: auto 0 0; padding: 0 4px }
+
+  main { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; position: relative }
+  header {
+    display: flex; align-items: center; gap: 10px; padding: 10px max(16px, 3vw);
+    background: color-mix(in srgb, var(--panel) 88%, transparent); backdrop-filter: saturate(1.4) blur(14px);
+    border-bottom: 1px solid var(--line); z-index: 2;
+  }
+  .face { position: relative; width: 40px; height: 40px }
+  .face .dot { position: absolute; right: 0; bottom: 0; width: 11px; height: 11px; border-radius: 50%; background: #22c55e; border: 2px solid var(--panel) }
+  .who { flex: 1 }
+  .who strong { display: block; font-size: 16px; line-height: 1.25 }
+  .who span { display: block; font-size: 13px; color: var(--muted); transition: color .2s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+  .who span.live { color: var(--brand) }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px;
+    border: 1px solid var(--line); border-radius: 99px; background: var(--panel); font-size: 14px; font-weight: 500;
+    transition: background .2s, transform .15s var(--ease);
+  }
+  .pill:hover { background: var(--raised) }
+  .pill:active { transform: scale(.96) }
+  #cases-toggle { display: none }
+
+  #scroller { overflow-y: auto; overscroll-behavior: contain }
+  .thread { max-width: 800px; margin: 0 auto; padding: 24px max(16px, 3vw) 28px; display: flex; flex-direction: column; gap: 20px }
+
+  .welcome { text-align: center; padding: 5vh 0 4px; animation: rise .5s var(--ease) both }
+  .welcome .logo { animation: bob 3.5s ease-in-out infinite }
+  .welcome h1 { font-size: clamp(28px, 4.2vw, 42px); line-height: 1.08; margin: 16px 0 10px; letter-spacing: -.025em }
+  .welcome p { color: var(--muted); margin: 0 auto 28px; max-width: 46ch; font-size: 17px }
+  .starters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; text-align: left }
+  .starter {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px;
+    box-shadow: var(--shadow); transition: transform .25s var(--ease), border-color .2s, box-shadow .25s;
+    animation: rise .5s var(--ease) both;
+  }
+  .starter:nth-child(2) { animation-delay: .05s } .starter:nth-child(3) { animation-delay: .1s } .starter:nth-child(4) { animation-delay: .15s }
+  .starter:hover { transform: translateY(-3px); border-color: var(--brand); box-shadow: 0 14px 34px rgb(0 0 0 / .1) }
+  .starter:active { transform: scale(.98) }
+  .starter { text-align: left }
+  .starter b { display: flex; align-items: center; gap: 8px; font-size: 15px; margin-bottom: 4px }
+  .starter span { font-size: 14px; color: var(--muted); display: block }
+
+  .row { display: flex; gap: 10px; align-items: flex-start; animation: rise .35s var(--ease) both }
+  .row.me { justify-content: flex-end }
+  .avatar { width: 32px; height: 32px; margin-top: 2px }
+  .col { display: flex; flex-direction: column; gap: 8px; max-width: min(640px, 86%) }
+  .me .col { align-items: flex-end }
+  .bot .col { flex: 1 }
+  .bubble { padding: 11px 16px; border-radius: 20px; white-space: pre-wrap; overflow-wrap: anywhere; width: fit-content; max-width: 100% }
+  .me .bubble { background: var(--brand); color: #fff; border-bottom-right-radius: 6px }
+  .bot .bubble { background: var(--panel); border: 1px solid var(--line); border-top-left-radius: 6px; box-shadow: var(--shadow) }
+  .bubble.error { background: var(--no-soft); border-color: transparent; color: var(--no) }
+  .word { animation: fade .3s ease both }
+  .meta { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); padding: 0 6px; min-height: 28px }
+  .icon-btn {
+    width: 28px; height: 28px; border: 0; border-radius: 8px; background: none; color: var(--muted);
+    display: grid; place-items: center; opacity: 0; transition: opacity .2s, background .2s;
+  }
+  .row:hover .icon-btn, .icon-btn:focus-visible, .icon-btn.done { opacity: 1 }
+  .icon-btn:hover { background: var(--raised); color: var(--ink) }
+  .icon-btn.done { color: var(--ok) }
+  @media (hover: none) { .icon-btn { opacity: 1 } }
+
+  .result {
+    display: flex; gap: 12px; align-items: center; border-radius: 16px; padding: 14px 16px; font-size: 14px;
+    animation: pop .45s var(--ease) both;
+  }
+  .result .badge { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: currentColor }
+  .result .badge svg { color: var(--panel) }
+  .result b { display: block; font-size: 15px }
+  .result p { margin: 0; color: var(--ink); opacity: .75 }
+  .result .figure { margin-left: auto; font-size: 22px; font-weight: 750; font-variant-numeric: tabular-nums; white-space: nowrap; letter-spacing: -.01em }
+  .result.refunded { background: var(--ok-soft); color: var(--ok) }
+  .result.escalated { background: var(--warn-soft); color: var(--warn) }
+  .result.denied, .result.unresolved { background: var(--no-soft); color: var(--no) }
+  .result.refunded .badge svg path { stroke-dasharray: 24; stroke-dashoffset: 24; animation: draw .5s .25s ease forwards }
+
+  .work { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; box-shadow: var(--shadow) }
+  .work-head { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600 }
+  .shimmer {
+    background: linear-gradient(90deg, var(--muted) 0%, var(--ink) 45%, var(--muted) 90%);
+    background-size: 220% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+    animation: shine 1.6s linear infinite;
+  }
+  .elapsed { margin-left: auto; font-weight: 400; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums }
+  details.steps { font-size: 14px }
+  details.steps > summary {
+    list-style: none; display: inline-flex; align-items: center; gap: 6px; color: var(--muted);
+    min-height: 32px; padding: 0 8px; margin-left: -8px; border-radius: 8px; cursor: pointer; transition: color .2s, background .2s;
+  }
+  details.steps > summary::-webkit-details-marker { display: none }
+  details.steps > summary:hover { color: var(--ink); background: var(--raised) }
+  details.steps > summary svg { transition: transform .25s var(--ease) }
+  details.steps[open] > summary svg { transform: rotate(90deg) }
+  details.steps[open] .timeline { animation: fade .3s ease both }
+  .timeline { list-style: none; margin: 10px 0 0; padding: 0 }
+  .timeline li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; padding-bottom: 12px; position: relative; animation: rise .3s var(--ease) both }
+  .timeline li:last-child { padding-bottom: 0 }
+  .timeline li:not(:last-child)::after { content: ""; position: absolute; left: 11.5px; top: 27px; bottom: 3px; width: 1px; background: var(--line) }
+  .step-icon { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--raised); color: var(--muted) }
+  .step-icon.good { color: var(--ok); background: var(--ok-soft) }
+  .step-icon.bad { color: var(--no); background: var(--no-soft) }
+  .step-icon.warn { color: var(--warn); background: var(--warn-soft) }
+  .step-icon.running { background: none }
+  .spinner { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--brand); animation: spin .8s linear infinite }
+  .step-label { font-weight: 600; line-height: 24px; font-size: 14px }
+  .step-detail { color: var(--muted); font-size: 13px }
+  .raw summary { font-size: 12px; color: var(--muted); cursor: pointer; width: fit-content; margin-top: 2px }
+  .raw pre {
+    margin: 6px 0 0; padding: 10px; border-radius: 10px; background: var(--raised);
+    font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  .retry { align-self: flex-start }
+
+  #jump {
+    position: absolute; left: 50%; bottom: 110px; translate: -50% 12px; opacity: 0; pointer-events: none;
+    width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); box-shadow: var(--shadow);
+    display: grid; place-items: center; transition: opacity .2s, translate .25s var(--ease); z-index: 3;
+  }
+  #jump.show { opacity: 1; translate: -50% 0; pointer-events: auto }
+
+  .composer-wrap { padding: 10px max(16px, 3vw) max(14px, env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--bg) 35%) }
+  form {
+    max-width: 800px; margin: 0 auto; display: flex; align-items: flex-end; gap: 8px; padding: 7px 7px 7px 18px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 26px; box-shadow: var(--shadow);
+    transition: border-color .2s, box-shadow .2s;
+  }
+  form:focus-within { border-color: var(--brand); box-shadow: 0 0 0 4px var(--brand-soft), var(--shadow) }
+  textarea { flex: 1; border: 0; outline: 0; resize: none; background: none; font-size: 16px; line-height: 1.5; padding: 8px 0; max-height: 160px }
+  textarea::placeholder { color: var(--muted) }
+  textarea:focus-visible { outline: 0 }
+  #send {
+    width: 42px; height: 42px; border-radius: 50%; border: 0; background: var(--brand); color: #fff;
+    display: grid; place-items: center; transition: background .2s, opacity .2s, transform .2s var(--ease);
+  }
+  #send:hover:not(:disabled) { background: var(--brand-deep); transform: scale(1.06) }
+  #send:active:not(:disabled) { transform: scale(.92) }
+  #send:disabled { opacity: .3; cursor: default }
+  .hint { max-width: 800px; margin: 8px auto 0; text-align: center; font-size: 12px; color: var(--muted) }
+  kbd { font: inherit; padding: 0 5px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel) }
+
+  .scrim { display: none }
+  @media (max-width: 920px) {
+    .app { grid-template-columns: minmax(0, 1fr) }
+    aside {
+      position: fixed; inset: 0 auto 0 0; width: min(340px, 88vw); z-index: 20; translate: -100% 0;
+      transition: translate .35s var(--ease);
+    }
+    .open aside { translate: 0 0; box-shadow: 0 0 40px rgb(0 0 0 / .25) }
+    .scrim { display: block; position: fixed; inset: 0; background: rgb(0 0 0 / .4); z-index: 10; opacity: 0; pointer-events: none; transition: opacity .3s }
+    .open .scrim { opacity: 1; pointer-events: auto }
+    #cases-toggle { display: inline-flex }
+  }
+  @media (max-width: 600px) {
+    .starters { grid-template-columns: minmax(0, 1fr) }
+    .pill { padding: 0 11px }
+    .pill .wide { display: none }
+    .col, .bot .col { max-width: 100% }
+    .me .col { max-width: 88% }
+    .avatar { display: none }
+    .welcome { padding-top: 2vh }
+    .welcome p { font-size: 16px }
+    .hint .keys { display: none }
+  }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px) } }
+  @keyframes fade { from { opacity: 0 } }
+  @keyframes pop { from { opacity: 0; transform: scale(.94) } }
+  @keyframes spin { to { rotate: 360deg } }
+  @keyframes shine { from { background-position: 100% 0 } to { background-position: -120% 0 } }
+  @keyframes draw { to { stroke-dashoffset: 0 } }
+  @keyframes bob { 50% { transform: translateY(-5px) } }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important }
+    .result.refunded .badge svg path { stroke-dashoffset: 0 }
+  }
 </style>
 </head>
 <body>
-<main>
-  <h1>Tomato refund assistant</h1>
-  <p class="lead">A demo agent: it checks orders in a mock shop and follows the refund rules. Every AI call goes through the Tomato gateway.</p>
-  <div class="examples" id="examples"></div>
-  <div id="conversation"></div>
-</main>
-<form id="composer">
-  <div class="composer">
-    <input id="message" maxlength="2000" autocomplete="off" placeholder="Describe your problem, e.g. order 1042 arrived broken" required>
-    <button class="send" id="send">Send</button>
-    <button class="reset" id="reset" type="button" title="Start a new conversation">New</button>
-  </div>
-</form>
+<div class="app" id="app">
+  <aside id="cases-panel" aria-label="Demo orders">
+    <div class="brand"><svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="18" r="12" fill="#e5322d"/><path d="M16 6c-2-3-6-3-7-1 3 0 5 1 7 3 2-2 4-3 7-3-1-2-5-2-7 1z" fill="#2f9e44"/></svg>Tomato Support</div>
+    <section>
+      <h2>Try a demo order</h2>
+      <div id="cases"></div>
+    </section>
+    <section>
+      <h2>What happens when you send</h2>
+      <ol class="flow">
+        <li data-n="1"><span><b>Your message goes through the Tomato gateway.</b> Phone numbers and emails are hidden from the AI.</span></li>
+        <li data-n="2"><span><b>The assistant checks the order</b> with tools on the shop's database. You see each step live.</span></li>
+        <li data-n="3"><span><b>Refund rules decide, in code:</b> 30-day window, one refund per order, over ₹5,000 goes to a person.</span></li>
+        <li data-n="4"><span><b>You get the answer</b> and can open every step it took.</span></li>
+      </ol>
+    </section>
+    <p class="note">A demo shop with made-up customers and orders. No real money moves.</p>
+  </aside>
+  <div class="scrim" id="scrim"></div>
+
+  <main>
+    <header>
+      <button class="pill" id="cases-toggle" type="button" aria-controls="cases-panel" aria-expanded="false">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+        <span class="wide">Demo orders</span>
+      </button>
+      <div class="face">
+        <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="20" fill="var(--brand-soft)"/><circle cx="20" cy="22" r="11" fill="#e5322d"/><path d="M20 11c-2-3-6-3-7-1 3 0 5 1 7 3 2-2 4-3 7-3-1-2-5-2-7 1z" fill="#2f9e44"/></svg>
+        <span class="dot"></span>
+      </div>
+      <div class="who"><strong>Refund assistant</strong><span id="status">Online · replies in a few seconds</span></div>
+      <button class="pill" id="human" type="button" title="Ask for a person">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>
+        <span class="wide">Talk to a person</span>
+      </button>
+      <button class="pill" id="reset" type="button" title="Start a new conversation">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        <span class="wide">New chat</span>
+      </button>
+    </header>
+
+    <div id="scroller">
+      <div class="thread" id="thread" role="log" aria-live="polite" aria-label="Conversation">
+        <section class="welcome" id="welcome">
+          <svg class="logo" width="68" height="68" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="20" fill="var(--brand-soft)"/><circle cx="20" cy="22" r="11" fill="#e5322d"/><path d="M20 11c-2-3-6-3-7-1 3 0 5 1 7 3 2-2 4-3 7-3-1-2-5-2-7 1z" fill="#2f9e44"/></svg>
+          <h1>How can I help with your order?</h1>
+          <p>Tell me what went wrong and your order number. I'll check it and sort out a refund if the rules allow.</p>
+          <div class="starters" id="starters"></div>
+        </section>
+      </div>
+    </div>
+    <button id="jump" type="button" aria-label="Scroll to the latest message">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12l7 7 7-7"/></svg>
+    </button>
+
+    <div class="composer-wrap">
+      <form id="composer">
+        <label for="message" class="sr">Your message</label>
+        <textarea id="message" rows="1" maxlength="2000" placeholder="Describe the problem, e.g. order 1042 arrived broken" autocomplete="off" enterkeyhint="send"></textarea>
+        <button id="send" type="submit" aria-label="Send" disabled>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+        </button>
+      </form>
+      <p class="hint"><span class="keys"><kbd>Enter</kbd> to send · <kbd>Shift</kbd> + <kbd>Enter</kbd> new line · </span>Demo shop, no real money moves</p>
+    </div>
+  </main>
+</div>
+
 <script>
-  const EXAMPLES = [
-    "My order 1042 arrived with a cracked jar, I want a refund.",
-    "Order 1043, the TV screen is smashed. Refund please.",
-    "I don't like the shoes from order 1044 any more, can I return them?",
-    "Please refund order 1045, it was damaged.",
-    "I forgot my order number. My phone is 98765 43210, which orders do I have?",
+{
+  const CASES = [
+    { order: "#1042", item: "Mixer grinder", what: "Arrived damaged", tag: ["ok", "Refund"], text: "My order 1042 arrived with a cracked jar, I want a refund." },
+    { order: "#1043", item: "55-inch TV", what: "Damaged, ₹32,999", tag: ["warn", "To a person"], text: "Order 1043, the TV screen is smashed. Refund please." },
+    { order: "#1044", item: "Running shoes", what: "Changed mind after 40 days", tag: ["no", "Denied"], text: "I don't like the shoes from order 1044 any more, can I return them?" },
+    { order: "#1045", item: "Headphones", what: "Already refunded", tag: ["no", "Denied"], text: "Please refund order 1045, it was damaged." },
+    { order: "#1046", item: "Electric kettle", what: "Delivered 6 days late", tag: ["ok", "Refund"], text: "Order 1046 came almost a week late. I want my money back." },
+    { order: "No #", item: "Forgot order number", what: "Find orders by phone", tag: ["info", "Lookup"], text: "I forgot my order number. My phone is 98765 43210. Which of my orders is still on the way?" },
   ];
-  const conversation = document.getElementById("conversation");
+  const STARTERS = [
+    { icon: "box", title: "Damaged item", demo: CASES[0] },
+    { icon: "person", title: "Big refund", demo: CASES[1] },
+    { icon: "clock", title: "Late delivery", demo: CASES[4] },
+    { icon: "phone", title: "Forgot order number", demo: CASES[5] },
+  ];
+  const HUMAN_TEXT = "I'd like to talk to a person about my order, please.";
+  const words = value => String(value ?? "").replaceAll("_", " ");
+  const STEPS = {
+    lookup_order: {
+      running: a => `Looking up order ${a.order_id ?? ""}`,
+      done: (a, r) => ({ label: `Looked up order ${a.order_id ?? ""}`, detail: r.items ? `${itemNames(r.items)} · ${words(r.status)}` : "", good: true }),
+    },
+    list_customer_orders: {
+      running: () => "Finding your orders",
+      done: (a, r) => ({ label: "Found your orders", detail: r.orders ? `${r.orders.length} orders on this number` : "", good: true }),
+    },
+    check_refund_eligibility: {
+      running: a => `Checking the refund rules for ${words(a.reason)}`,
+      done: (a, r) => ({ label: `Checked the refund rules (${words(a.reason)})`, detail: r.rule ?? "", good: r.eligible === true && !r.needs_human_approval, warn: r.needs_human_approval === true, bad: r.eligible === false }),
+    },
+    issue_refund: {
+      running: () => "Issuing the refund",
+      done: (a, r) => ({ label: r.refunded ? `Refunded ${rupees(r.refund_inr)}` : "Refund not issued", detail: r.rule ?? "", good: r.refunded === true, bad: r.refunded === false }),
+    },
+    escalate_to_human: {
+      running: () => "Handing over to a person",
+      done: (a, r) => ({ label: r.already_open ? "Already with a person" : "Handed over to a person", detail: r.ticket_id ? `Ticket ${shortId(r.ticket_id)}` : "", good: r.escalated === true }),
+    },
+  };
+  const ICONS = {
+    check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    cross: '<path d="M7 7l10 10M17 7L7 17"/>',
+    dot: '<circle cx="12" cy="12" r="2.5" fill="currentColor" stroke="none"/>',
+    person: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',
+    chevron: '<path d="M9 6l6 6-6 6"/>',
+    alert: '<path d="M12 7v6M12 17h.01"/>',
+    copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/>',
+    box: '<path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    phone: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>',
+  };
+  const STORE_KEY = "tomato-agent-chat";
+  const STATUS_IDLE = "Online · replies in a few seconds";
+  const calmMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  const thread = document.getElementById("thread");
+  const scroller = document.getElementById("scroller");
   const input = document.getElementById("message");
   const sendButton = document.getElementById("send");
-  let sessionId = sessionStorage.getItem("agentSession") || newSession();
+  const statusLine = document.getElementById("status");
+  const app = document.getElementById("app");
+  const casesToggle = document.getElementById("cases-toggle");
+  const jump = document.getElementById("jump");
 
-  function newSession() {
-    const id = crypto.randomUUID();
-    sessionStorage.setItem("agentSession", id);
-    return id;
+  let chat = loadChat();
+  let busy = false;
+
+  function icon(name, size = 14, width = 2.4) {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+  }
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+  function rupees(value) { return "₹" + Number(value ?? 0).toLocaleString("en-IN", { maximumFractionDigits: 2 }) }
+  function shortId(id) { return String(id ?? "").slice(0, 8).toUpperCase() }
+  function itemNames(items) {
+    try { return (typeof items === "string" ? JSON.parse(items) : items).map(item => item.name).join(", ") } catch { return String(items) }
+  }
+  function clock(time) { return new Date(time).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) }
+  function parseArgs(text) { try { return JSON.parse(text || "{}") || {} } catch { return {} } }
+
+  function loadChat() {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(STORE_KEY));
+      if (saved?.sessionId && Array.isArray(saved.messages)) return saved;
+    } catch {}
+    return { sessionId: crypto.randomUUID(), messages: [] };
+  }
+  function saveChat() { sessionStorage.setItem(STORE_KEY, JSON.stringify(chat)) }
+
+  function avatar() {
+    const wrap = el("div", "avatar");
+    wrap.innerHTML = '<svg width="32" height="32" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="20" fill="var(--brand-soft)"/><circle cx="20" cy="22" r="11" fill="#e5322d"/><path d="M20 11c-2-3-6-3-7-1 3 0 5 1 7 3 2-2 4-3 7-3-1-2-5-2-7 1z" fill="#2f9e44"/></svg>';
+    return wrap;
   }
 
-  // Only textContent is used for anything the server or the model wrote, so nothing can inject HTML.
-  function addBubble(text, kind) {
-    const bubble = document.createElement("div");
-    bubble.className = "message " + kind;
-    bubble.textContent = text;
-    conversation.appendChild(bubble);
-    bubble.scrollIntoView({ behavior: "smooth", block: "end" });
-    return bubble;
+  function stepView(step) {
+    if (step.result?.error) return { label: `Couldn't ${words(step.tool)}`, detail: step.result.error, bad: true };
+    const known = STEPS[step.tool];
+    return known ? known.done(parseArgs(step.arguments), step.result || {}) : { label: words(step.tool), detail: "" };
   }
 
-  function addAgentReply(answer) {
-    const bubble = addBubble(answer.reply, "agent");
-    const badge = document.createElement("div");
-    badge.className = "decision " + answer.decision;
-    badge.textContent = answer.decision.replaceAll("_", " ");
-    bubble.appendChild(badge);
-    if (answer.steps.length) {
-      const details = document.createElement("details");
-      const summary = document.createElement("summary");
-      summary.textContent = answer.steps.length + " tool call(s)";
-      details.appendChild(summary);
-      for (const step of answer.steps) {
-        const block = document.createElement("pre");
-        block.textContent = step.tool + "(" + step.arguments + ")\n→ " + JSON.stringify(step.result);
-        details.appendChild(block);
-      }
-      bubble.appendChild(details);
+  function stepItem(step) {
+    const item = el("li");
+    const badge = el("span", "step-icon");
+    const text = el("div");
+    item.append(badge, text);
+    item.finish = finished => {
+      const view = stepView(finished);
+      const tone = view.good ? "good" : view.warn ? "warn" : view.bad ? "bad" : "";
+      badge.className = "step-icon " + tone;
+      badge.innerHTML = icon({ good: "check", warn: "person", bad: "cross" }[tone] ?? "dot", 13, 2.6);
+      text.replaceChildren(el("div", "step-label", view.label));
+      if (view.detail) text.append(el("div", "step-detail", view.detail));
+      const raw = el("details", "raw");
+      raw.append(el("summary", "", "Show data"), el("pre", "", `${finished.tool}(${JSON.stringify(parseArgs(finished.arguments))})\n→ ${JSON.stringify(finished.result, null, 2)}`));
+      text.append(raw);
+    };
+    if (step.result) item.finish(step);
+    else {
+      badge.className = "step-icon running";
+      badge.innerHTML = '<span class="spinner"></span>';
+      const running = STEPS[step.tool]?.running(parseArgs(step.arguments)) ?? words(step.tool);
+      text.append(el("div", "step-label shimmer", running + "…"));
+    }
+    return item;
+  }
+
+  function stepsBlock(steps, open) {
+    const details = el("details", "steps");
+    details.open = open;
+    const summary = el("summary");
+    summary.innerHTML = icon("chevron", 14);
+    summary.append(` How I checked · ${steps.length} step${steps.length === 1 ? "" : "s"}`);
+    const list = el("ol", "timeline");
+    steps.forEach(step => list.append(stepItem(step)));
+    details.append(summary, list);
+    return details;
+  }
+
+  function resultCard(answer) {
+    const steps = answer.steps || [];
+    const did = tool => steps.find(step => step.tool === tool && (step.result.refunded || step.result.escalated));
+    let title, body = "", figure = "", mark;
+    if (answer.decision === "refunded") {
+      const step = did("issue_refund");
+      title = "Refund issued"; mark = "check";
+      if (step) { body = `Order ${parseArgs(step.arguments).order_id} · ref ${shortId(step.result.refund_id)}`; figure = rupees(step.result.refund_inr) }
+    } else if (answer.decision === "escalated") {
+      const step = did("escalate_to_human");
+      title = "A person will take it from here"; mark = "person";
+      body = step ? `Order ${parseArgs(step.arguments).order_id} · ticket ${shortId(step.result.ticket_id)}` : "";
+    } else if (answer.decision === "denied") {
+      const rule = [...steps].reverse().find(step => step.result?.rule && step.result.eligible !== true);
+      title = "Not eligible for a refund"; mark = "cross"; body = rule?.result.rule ?? "";
+    } else if (answer.decision === "unresolved") {
+      title = "Couldn't finish this one"; mark = "alert"; body = "Try again with your order number.";
+    } else return null;
+    const card = el("div", `result ${answer.decision}`);
+    const badge = el("span", "badge");
+    badge.innerHTML = icon(mark, 18, 3);
+    const text = el("div");
+    text.append(el("b", "", title));
+    if (body) text.append(el("p", "", body));
+    card.append(badge, text);
+    if (figure) card.append(el("span", "figure", figure));
+    return card;
+  }
+
+  function metaRow(message) {
+    const meta = el("div", "meta", clock(message.time));
+    if (message.role === "agent" && !message.error) {
+      const copy = el("button", "icon-btn");
+      copy.type = "button";
+      copy.title = "Copy reply";
+      copy.setAttribute("aria-label", "Copy reply");
+      copy.innerHTML = icon("copy", 14, 2);
+      copy.onclick = async () => {
+        await navigator.clipboard?.writeText(message.text);
+        copy.innerHTML = icon("check", 14, 2.6);
+        copy.classList.add("done");
+        setTimeout(() => { copy.innerHTML = icon("copy", 14, 2); copy.classList.remove("done") }, 1500);
+      };
+      meta.append(copy);
+    }
+    return meta;
+  }
+
+  function typeInto(bubble, text) {
+    // Reveal the reply word by word, so it reads like it's being written.
+    if (calmMotion) { bubble.textContent = text; return Promise.resolve() }
+    const parts = text.split(/(\s+)/);
+    const delay = Math.max(8, Math.min(28, 900 / parts.length));
+    return new Promise(done => {
+      let index = 0;
+      const tick = () => {
+        if (index >= parts.length) return done();
+        const piece = el("span", "word", parts[index++]);
+        bubble.append(piece);
+        stickToBottom();
+        setTimeout(tick, delay);
+      };
+      tick();
+    });
+  }
+
+  function renderCustomer(message) {
+    document.getElementById("welcome")?.remove();
+    const row = el("div", "row me");
+    const col = el("div", "col");
+    col.append(el("div", "bubble", message.text), metaRow(message));
+    row.append(col);
+    thread.append(row);
+  }
+
+  function renderAgent(message, row = newAgentRow()) {
+    const col = row.col;
+    col.replaceChildren();
+    const answer = message.answer;
+    if (answer?.steps?.length) col.append(stepsBlock(answer.steps, false));
+    const bubble = el("div", "bubble" + (message.error ? " error" : ""), message.text);
+    col.append(bubble);
+    if (answer) { const card = resultCard(answer); if (card) col.append(card) }
+    if (message.error && message.retry) col.append(retryButton(row, message));
+    col.append(metaRow(message));
+  }
+
+  async function revealAgent(message, row) {
+    const col = row.col;
+    const answer = message.answer;
+    col.replaceChildren();
+    if (answer?.steps?.length) col.append(stepsBlock(answer.steps, false));
+    const bubble = el("div", "bubble");
+    col.append(bubble);
+    await typeInto(bubble, message.text);
+    const card = resultCard(answer);
+    if (card) col.append(card);
+    col.append(metaRow(message));
+    stickToBottom();
+  }
+
+  function retryButton(row, message) {
+    const retry = el("button", "pill retry");
+    retry.type = "button";
+    retry.innerHTML = icon("chevron", 14);
+    retry.append(" Try again");
+    retry.onclick = () => {
+      row.remove();
+      chat.messages = chat.messages.filter(saved => saved !== message);
+      saveChat();
+      ask(message.retry, false);
+    };
+    return retry;
+  }
+
+  function newAgentRow() {
+    document.getElementById("welcome")?.remove();
+    const row = el("div", "row bot");
+    row.col = el("div", "col");
+    row.append(avatar(), row.col);
+    thread.append(row);
+    return row;
+  }
+
+  function workPanel(row) {
+    // While the agent works: a live headline and each tool appearing as it runs.
+    const panel = el("div", "work");
+    const head = el("div", "work-head");
+    const label = el("span", "shimmer", "Reading your message…");
+    const elapsed = el("span", "elapsed", "0s");
+    head.append(label, elapsed);
+    const list = el("ol", "timeline");
+    panel.append(head, list);
+    row.col.replaceChildren(panel);
+    const started = Date.now();
+    const timer = setInterval(() => { elapsed.textContent = Math.round((Date.now() - started) / 1000) + "s" }, 500);
+    const running = [];
+    return {
+      toolStarted(event) {
+        label.textContent = (STEPS[event.tool]?.running(parseArgs(event.arguments)) ?? "Working") + "…";
+        const item = stepItem(event);
+        running.push(item);
+        list.append(item);
+        stickToBottom();
+      },
+      toolFinished(event) {
+        running.shift()?.finish(event);
+        label.textContent = "Thinking…";
+      },
+      stop() { clearInterval(timer) },
+    };
+  }
+
+  // Follow new messages unless the reader has scrolled up; then offer a jump back instead.
+  let followLatest = true;
+  const nearBottom = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+  const updateJump = () => jump.classList.toggle("show", !nearBottom());
+  function stickToBottom() { if (followLatest) scroller.scrollTop = scroller.scrollHeight; updateJump() }
+  scroller.addEventListener("scroll", () => { followLatest = nearBottom(); updateJump() });
+  const threadWatcher = new ResizeObserver(stickToBottom);
+  threadWatcher.observe(thread);
+  jump.onclick = () => { followLatest = true; scroller.scrollTo({ top: scroller.scrollHeight, behavior: calmMotion ? "auto" : "smooth" }) };
+
+  function setBusy(value) {
+    busy = value;
+    sendButton.disabled = value || !input.value.trim();
+    statusLine.textContent = value ? "Working on it…" : STATUS_IDLE;
+    statusLine.classList.toggle("live", value);
+  }
+
+  async function readEvents(response, onEvent) {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let pending = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      pending += decoder.decode(value || new Uint8Array(), { stream: !done });
+      const lines = pending.split("\n");
+      pending = lines.pop();
+      for (const line of lines) if (line.trim()) onEvent(JSON.parse(line));
+      if (done) break;
     }
   }
 
-  async function send(text) {
-    addBubble(text, "customer");
-    sendButton.disabled = true;
-    const waiting = addBubble("…", "agent");
+  async function ask(text, showMine = true) {
+    if (busy) return;
+    if (showMine) {
+      const mine = { role: "customer", text, time: Date.now() };
+      chat.messages.push(mine);
+      saveChat();
+      renderCustomer(mine);
+    }
+    followLatest = true;
+    setBusy(true);
+    const row = newAgentRow();
+    const work = workPanel(row);
+    stickToBottom();
+    let answer = null, failure = null;
     try {
-      const response = await fetch("/agent/api/chat", {
+      const response = await fetch("/agent/api/chat/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ session_id: sessionId, message: text }),
+        body: JSON.stringify({ session_id: chat.sessionId, message: text }),
       });
-      const answer = await response.json();
-      waiting.remove();
-      if (response.ok) addAgentReply(answer);
-      else addBubble("Error: " + (answer.detail || response.status), "agent");
-    } catch (error) {
-      waiting.remove();
-      addBubble("Network error, please try again.", "agent");
-    } finally {
-      sendButton.disabled = false;
-      input.focus();
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        failure = typeof body.detail === "string" ? body.detail : `Something went wrong (${response.status}).`;
+      } else {
+        await readEvents(response, event => {
+          if (event.event === "tool_started") work.toolStarted(event);
+          else if (event.event === "tool_finished") work.toolFinished(event);
+          else if (event.event === "reply") answer = event;
+          else if (event.event === "error") failure = event.detail;
+        });
+        if (!answer && !failure) failure = "The reply was cut off. Please try again.";
+      }
+    } catch {
+      failure = "Couldn't reach the assistant. Check your connection and try again.";
     }
+    work.stop();
+    const message = answer
+      ? { role: "agent", text: answer.reply, answer: { decision: answer.decision, steps: answer.steps }, time: Date.now() }
+      : { role: "agent", text: failure, error: true, retry: text, time: Date.now() };
+    chat.messages.push(message);
+    saveChat();
+    if (answer) await revealAgent(message, row);
+    else renderAgent(message, row);
+    setBusy(false);
+    stickToBottom();
+    if (matchMedia("(hover: hover)").matches) input.focus();
   }
 
-  for (const example of EXAMPLES) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = example;
-    button.onclick = () => send(example);
-    document.getElementById("examples").appendChild(button);
+  function send(text) {
+    text = text.trim();
+    if (!text || busy) return;
+    input.value = "";
+    autosize();
+    closeCases();
+    ask(text);
   }
-  document.getElementById("composer").onsubmit = (event) => {
-    event.preventDefault();
-    const text = input.value.trim();
-    if (text) { input.value = ""; send(text); }
+
+  function autosize() {
+    input.style.height = "auto";
+    input.style.height = Math.min(input.scrollHeight, 160) + "px";
+    sendButton.disabled = busy || !input.value.trim();
+  }
+
+  function closeCases() { app.classList.remove("open"); casesToggle.setAttribute("aria-expanded", "false") }
+
+  for (const demo of CASES) {
+    const button = el("button", "case");
+    button.type = "button";
+    button.onclick = () => send(demo.text);
+    const what = el("span", "what", demo.what);
+    what.append(el("span", "tag " + demo.tag[0], demo.tag[1]));
+    button.append(el("span", "num", demo.order), el("span", "item", demo.item), what);
+    document.getElementById("cases").append(button);
+  }
+  for (const starter of STARTERS) {
+    const button = el("button", "starter");
+    button.type = "button";
+    button.onclick = () => send(starter.demo.text);
+    const title = el("b");
+    title.innerHTML = icon(starter.icon, 16, 2);
+    title.append(starter.title);
+    button.append(title, el("span", "", starter.demo.text));
+    document.getElementById("starters").append(button);
+  }
+
+  document.getElementById("composer").onsubmit = event => { event.preventDefault(); send(input.value) };
+  input.addEventListener("input", autosize);
+  input.addEventListener("keydown", event => {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); send(input.value) }
+  });
+  document.getElementById("human").onclick = () => send(HUMAN_TEXT);
+  document.getElementById("reset").onclick = () => {
+    chat = { sessionId: crypto.randomUUID(), messages: [] };
+    saveChat();
+    location.reload();
   };
-  document.getElementById("reset").onclick = () => { sessionId = newSession(); conversation.replaceChildren(); };
+  casesToggle.onclick = () => casesToggle.setAttribute("aria-expanded", String(app.classList.toggle("open")));
+  document.getElementById("scrim").onclick = closeCases;
+  document.addEventListener("keydown", event => { if (event.key === "Escape") closeCases() });
+
+  for (const message of chat.messages) message.role === "customer" ? renderCustomer(message) : renderAgent(message);
+  stickToBottom();
+  if (matchMedia("(hover: hover)").matches) input.focus();
+}
 </script>
 </body>
 </html>

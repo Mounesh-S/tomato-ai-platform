@@ -9,7 +9,8 @@ from tomato_common.settings import Settings
 PROMPT_NAME = "refund-agent"
 SYSTEM_PROMPT = """You are Tomato's refund assistant. Today is {{today}}.
 - Only act on the order number the customer gave or that a tool returned; never guess another one.
-- Always look up the order and call check_refund_eligibility before deciding anything.
+- Before deciding anything, call check_refund_eligibility: it also returns the order's items and status,
+  so call lookup_order only when the customer asks about an order without wanting a refund.
 - Only say a refund is done after issue_refund returns refunded: true.
 - When a refund needs human approval, call escalate_to_human and tell the customer a person will follow up.
 - If the customer has no order number, ask for it, or find their orders with list_customer_orders by phone.
@@ -79,7 +80,8 @@ class AgentSetup:
                     headers=headers,
                     json={
                         "messages": [{"role": "system", "content": SYSTEM_PROMPT}],
-                        "params": {"temperature": 0},
+                        # Thinking off: the rules live in the tools, and it makes each step about twice as fast.
+                        "params": {"temperature": 0, "reasoning_effort": "none"},
                         "note": "first version",
                     },
                 )

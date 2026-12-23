@@ -15,6 +15,8 @@ providers:
     json_format_with_tools: false
     # gpt-oss sometimes calls a tool that doesn't exist; Groq refuses that answer with a 400.
     model_failure_codes: [tool_use_failed, json_validate_failed]
+    # gpt-oss always reasons; "low" is its quickest setting.
+    param_values: {reasoning_effort: {none: low}}
   gemini:
     kind: openai_compatible
     base_url: https://generativelanguage.googleapis.com/v1beta/openai

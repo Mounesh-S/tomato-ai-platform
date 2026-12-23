@@ -25,7 +25,12 @@ INSERT_REFUND = """
 INSERT INTO shop_refunds (order_id, amount_paise, reason) VALUES ($1, $2, $3)
 ON CONFLICT (order_id) DO NOTHING RETURNING id
 """
-INSERT_ESCALATION = "INSERT INTO shop_escalations (order_id, reason) VALUES ($1, $2) RETURNING id"
+# A repeat hand-over returns the order's existing ticket; xmax = 0 only on a freshly inserted row.
+INSERT_ESCALATION = """
+INSERT INTO shop_escalations (order_id, reason) VALUES ($1, $2)
+ON CONFLICT (order_id) DO UPDATE SET order_id = EXCLUDED.order_id
+RETURNING id, (xmax = 0) AS created
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,6 +90,9 @@ class ShopStore:
         refund_id: uuid.UUID | None = await self._postgres_pool.fetchval(INSERT_REFUND, order_id, amount_paise, reason)
         return refund_id
 
-    async def record_escalation(self, order_id: str, reason: str) -> uuid.UUID:
-        escalation_id: uuid.UUID = await self._postgres_pool.fetchval(INSERT_ESCALATION, order_id, reason)
-        return escalation_id
+    async def record_escalation(self, order_id: str, reason: str) -> tuple[uuid.UUID, bool]:
+        # Returns the ticket id and whether it is new.
+        ticket_row = await self._postgres_pool.fetchrow(INSERT_ESCALATION, order_id, reason)
+        if ticket_row is None:
+            raise RuntimeError("ticket insert returned no row")
+        return ticket_row["id"], ticket_row["created"]

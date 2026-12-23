@@ -1,5 +1,6 @@
 import datetime
 import logging
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Protocol
@@ -62,6 +63,12 @@ class AssistantTurn:
 
 
 @dataclass(frozen=True, slots=True)
+class ToolStarted:
+    tool: str
+    arguments: str
+
+
+@dataclass(frozen=True, slots=True)
 class AgentStep:
     tool: str
     arguments: str
@@ -73,6 +80,10 @@ class AgentReply:
     reply: str
     decision: Decision
     steps: list[AgentStep] = field(default_factory=list)
+
+
+# What a running reply reports, in order: each tool as it starts and finishes, then the reply.
+AgentEvent = ToolStarted | AgentStep | AgentReply
 
 
 class ChatModel(Protocol):
@@ -144,26 +155,35 @@ class RefundAgent:
         self._max_steps = max_steps
 
     async def reply(self, session_id: str, customer_message: str) -> AgentReply:
+        async for event in self.run(session_id, customer_message):
+            if isinstance(event, AgentReply):
+                return event
+        raise RuntimeError("agent run ended without a reply")
+
+    async def run(self, session_id: str, customer_message: str) -> AsyncIterator[AgentEvent]:
         messages = [*await self._chat_history.load(session_id), {"role": "user", "content": customer_message}]
         steps: list[AgentStep] = []
         gateway_session = f"agent-{session_id}"
         for _ in range(self._max_steps):
             turn = await self._chat_model.next_turn(messages, self._toolbox.tool_definitions(), gateway_session)
             if not turn.tool_calls:
-                agent_reply = final_reply(turn.content, steps)
                 messages.append({"role": "assistant", "content": turn.content or ""})
                 await self._chat_history.save(session_id, messages)
-                return agent_reply
+                yield final_reply(turn.content, steps)
+                return
             messages.append(assistant_tool_message(turn))
             for tool_call in turn.tool_calls:
+                yield ToolStarted(tool_call.name, tool_call.arguments)
                 result = await self._toolbox.call(tool_call.name, tool_call.arguments)
-                steps.append(AgentStep(tool_call.name, tool_call.arguments, result))
+                step = AgentStep(tool_call.name, tool_call.arguments, result)
+                steps.append(step)
+                yield step
                 messages.append(
                     {"role": "tool", "tool_call_id": tool_call.call_id, "content": orjson.dumps(result).decode()}
                 )
         # Out of steps: say so honestly rather than guess.
         await self._chat_history.save(session_id, messages)
-        return AgentReply(
+        yield AgentReply(
             "Sorry, I couldn't finish checking this. Please share your order number and I'll try again.",
             Decision.UNRESOLVED,
             steps,
