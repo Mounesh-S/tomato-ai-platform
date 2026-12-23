@@ -34,8 +34,9 @@ One task at a time. For each task:
 | 21 | Prompt registry: versions, labels, promote without deploy (M6) | config without deploys | Add prompt registry | done |
 | 22 | Eval runner: datasets, v1 vs v2 × 2 models, report (M6) | measuring LLM quality | Add eval runner | done |
 | 23 | Refund agent with tools on a mock orders DB (M8) | agents and tools | Add refund agent | done |
+| 23b | More fast models so answers keep coming when a free quota runs out | free-tier quotas | Add faster fallback models | done |
 | 24 | Admin APIs + dashboard numbers: p50/p95, errors, spend (M7, G1) | reporting queries | Add admin and dashboard APIs | todo |
-| 25 | Admin UI: 5 pages (G1) | React + Vite | Add admin UI | todo |
+| 25 | Admin UI: 5 pages (G1) | plain ES modules, no build step | Add admin UI | todo |
 | 26 | Load test: 50 streams, overhead p95 < 50 ms (G2) | measuring speed | Add load test and results | todo |
 | 27 | Bonus if time: Hindi PII, A/B routing, MCP server | extras | per bonus | todo |
 | 28 | README, ARCHITECTURE.md, AI usage log, submit | explaining the system | Write final docs | todo |

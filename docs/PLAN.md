@@ -245,3 +245,22 @@ For Day 3+:
 ## 10. Open questions
 1. "Tool names kept exactly": does another page of the brief list required tool names?
 2. If every real provider fails, may the mock answer? Plan: **no** for real teams, only in dev.
+
+## 11. Remaining work, planned 23 Dec (built in this order, one task at a time)
+
+| # | Task | What gets built | Done when |
+|---|------|-----------------|-----------|
+| 23b | Models keep answering | Add Groq `qwen/qwen3.8-27b` (0.38 s, tools OK) and `gemini-3.1-flash-lite` (1.7 s) — free quotas are per model, so more models = more headroom. Fallback **outside** a team's list tries the fastest models first (not the slowest "best quality" one). Refund agent route uses the fast models. | Demo cases answer while one provider is rate-limited; no 60 s fallbacks |
+| 24 | Admin API (M7) | Admin login with `ADMIN_PASSWORD` from `.env` (signed HttpOnly cookie, login rate limit, admin off when unset). Read: overview (requests, error rate, p50/p95 latency and gateway overhead, ₹ spend, cache and fallback rates, time series), spend and health by team, by model (incl. breaker state), trace list (filters + keyset paging) and trace detail. Write: create team, edit budgets / RPM / blocked topics / route policy, create and revoke keys, promote prompts, start evals — through the same stores the team APIs use. One SQL query per panel. | Unit tests for auth and queries; numbers match a hand count on the local stack |
+| 25 | Admin UI (G1) | 5 pages — Dashboard, Teams & keys, Routes & policies, Prompts & evals, Traces — as plain ES modules served by Caddy (no build step), same look as the agent page, light/dark, phone-friendly. | Every page works on desktop and phone, checked in a real browser |
+| 26 | Load test (G2) | `loadtest/stream_load.py`: 50 concurrent streams on a mock-only stack; gateway overhead p50/p95 read from traces; results in README. | p95 overhead < 50 ms, measured |
+| 27 | Bonus | In order, while time lasts: Hindi PII (Devanagari digits, Hindi labels), A/B routing (sticky % split per key), shadow traffic (G3), MCP server. | Each has tests and a line in the feature table |
+| 28 | Submit | Global daily ₹ cap for the public link, README (setup, test logins, feature status, AI log), ARCHITECTURE.md (flows, decisions, known limits), live contract run, incognito check. | Brief's checklist all ticked |
+
+Plan review (risks checked before building):
+- Admin writes must reach gateways fast: teams, keys and routes already bump `config_version`, which gateways poll every 2 s.
+- Admin cookie: HttpOnly, Secure, SameSite=Strict, plus a JSON content type on writes, so other sites can't post with it. Constant-time password check.
+- Heavy dashboard queries stay bounded: every query has a time window and a LIMIT and uses the `(team_id, started_at)` index or the BRIN.
+- Admin UI without React: no Node build in the image, nothing to compile on the VM, smaller attack surface; the 5 pages still stay one module each.
+- Load test with Python + httpx instead of k6: one tool less, and it reads the gateway's own overhead from traces.
+- Each task: checks pass → local commit; push and live deploy only on the owner's yes.

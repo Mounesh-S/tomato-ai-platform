@@ -77,8 +77,10 @@ class Settings(BaseSettings):
     refund_agent_rpm: int = 120
     # Caps what the public demo page can spend in a month.
     refund_agent_budget_inr: float = 100.0
-    refund_agent_strategy: str = "best_quality"
-    refund_agent_models: list[str] = ["groq/gpt-oss-120b", "gemini-3.5-flash-lite"]
+    # The three models that got all five demo cases right (23 Dec), on two providers, so one
+    # exhausted free quota doesn't stall the chat. gemini-3.1-flash-lite looped to the step limit.
+    refund_agent_strategy: str = "fastest"
+    refund_agent_models: list[str] = ["groq/qwen3.8-27b", "groq/gpt-oss-120b", "gemini-3.5-flash-lite"]
     refund_agent_max_steps: int = 6
     refund_agent_history_ttl_s: int = 3600
     refund_agent_messages_per_hour: int = 60

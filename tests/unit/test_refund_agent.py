@@ -40,11 +40,13 @@ class ScriptedModel:
     def __init__(self, turns: list[AssistantTurn]) -> None:
         self.turns = turns
         self.seen: list[list[dict[str, Any]]] = []
+        self.models: list[str] = []
 
     async def next_turn(
-        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]], session_id: str
+        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]], session_id: str, model: str
     ) -> AssistantTurn:
         self.seen.append(list(messages))
+        self.models.append(model)
         return (
             self.turns.pop(0)
             if self.turns
@@ -119,3 +121,10 @@ async def test_run_reports_each_tool_as_it_starts_and_finishes() -> None:
     )
     events = [event async for event in make_agent(model, FakeIssueRefund()).run("s1", "refund 1042")]
     assert [type(event) for event in events] == [ToolStarted, AgentStep, AgentReply]
+
+
+async def test_the_model_that_starts_a_reply_finishes_it() -> None:
+    first = AssistantTurn(None, [ToolCall("c1", "issue_refund", '{"order_id": "1042"}')], served_by="model-a")
+    model = ScriptedModel([first, final("Done", "refunded")])
+    await make_agent(model, FakeIssueRefund()).reply("s1", "refund 1042")
+    assert model.models == ["auto", "model-a"]

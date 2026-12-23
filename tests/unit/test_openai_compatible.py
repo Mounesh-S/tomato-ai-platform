@@ -20,7 +20,6 @@ def provider_answering(
     unsupported_params: tuple[str, ...] = (),
     json_format_with_tools: bool = True,
     model_failure_codes: tuple[str, ...] = (),
-    param_values: dict[str, dict[str, str]] | None = None,
 ) -> OpenAICompatibleProvider:
     config = ProviderConfig(
         name="fake",
@@ -29,7 +28,6 @@ def provider_answering(
         unsupported_params=unsupported_params,
         json_format_with_tools=json_format_with_tools,
         model_failure_codes=model_failure_codes,
-        param_values=param_values or {},
     )
     return OpenAICompatibleProvider(config, connect_timeout_s=1, max_connections=1, transport=handler)
 
@@ -92,10 +90,12 @@ async def test_values_the_provider_spells_differently_are_translated() -> None:
         sent_bodies.append(orjson.loads(request.content))
         return httpx.Response(200, json={"choices": []})
 
-    provider = provider_answering(httpx.MockTransport(answer), param_values={"reasoning_effort": {"none": "low"}})
+    provider = provider_answering(httpx.MockTransport(answer))
+    gpt_oss = MODEL.model_copy(update={"param_values": {"reasoning_effort": {"none": "low"}}})
+    await provider.complete({"messages": [], "reasoning_effort": "none"}, gpt_oss, 5)
+    await provider.complete({"messages": [], "reasoning_effort": "high"}, gpt_oss, 5)
     await provider.complete({"messages": [], "reasoning_effort": "none"}, MODEL, 5)
-    await provider.complete({"messages": [], "reasoning_effort": "high"}, MODEL, 5)
-    assert [body["reasoning_effort"] for body in sent_bodies] == ["low", "high"]
+    assert [body["reasoning_effort"] for body in sent_bodies] == ["low", "high", "none"]
 
 
 async def test_stream_fills_tool_call_index_and_groq_usage() -> None:

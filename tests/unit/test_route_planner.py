@@ -39,6 +39,14 @@ def test_route_candidates_first_then_other_models_as_fallback() -> None:
     assert planned_ids(planner, "auto", "cheapest", candidates=("smart", "middle")) == ["middle", "smart", "cheap"]
 
 
+def test_fallback_outside_the_route_tries_the_quickest_model_first() -> None:
+    latency_tracker = LatencyTracker()
+    latency_tracker.record_latency(LatencyKind.FULL_ANSWER, "smart", 25.0)
+    planner = RoutePlanner(ALL_MODELS, latency_tracker)
+    # The team wants the best model; once it fails, the slow "smart" model is the last resort.
+    assert planned_ids(planner, "auto", "best_quality", candidates=("middle",)) == ["middle", "cheap", "smart"]
+
+
 def test_unknown_strategy_falls_back_to_cheapest() -> None:
     planner = RoutePlanner(ALL_MODELS, LatencyTracker())
     assert planned_ids(planner, "auto", "no-such-strategy") == ["cheap", "middle", "smart"]

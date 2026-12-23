@@ -15,8 +15,6 @@ providers:
     json_format_with_tools: false
     # gpt-oss sometimes calls a tool that doesn't exist; Groq refuses that answer with a 400.
     model_failure_codes: [tool_use_failed, json_validate_failed]
-    # gpt-oss always reasons; "low" is its quickest setting.
-    param_values: {reasoning_effort: {none: low}}
   gemini:
     kind: openai_compatible
     base_url: https://generativelanguage.googleapis.com/v1beta/openai
@@ -28,11 +26,17 @@ providers:
   mock-beta:
     kind: mock
 
+# gpt-oss always reasons and takes no "none"; "low" is its quickest setting.
+gpt_oss_effort: &gpt_oss_effort {reasoning_effort: {none: low}}
+
 models:
   - {id: gpt-6-luna, provider: openai, input_usd_per_million: 0.10, output_usd_per_million: 0.50, quality_score: 60}
   - {id: gpt-6-sol, provider: openai, input_usd_per_million: 2.00, output_usd_per_million: 10.00, quality_score: 90}
-  - {id: groq/gpt-oss-20b, upstream_id: openai/gpt-oss-20b, provider: groq, input_usd_per_million: 0.17, output_usd_per_million: 0.36, quality_score: 55}
-  - {id: groq/gpt-oss-120b, upstream_id: openai/gpt-oss-120b, provider: groq, input_usd_per_million: 0.33, output_usd_per_million: 0.71, quality_score: 70}
+  - {id: groq/gpt-oss-20b, upstream_id: openai/gpt-oss-20b, provider: groq, input_usd_per_million: 0.17, output_usd_per_million: 0.36, quality_score: 55, param_values: *gpt_oss_effort}
+  - {id: groq/gpt-oss-120b, upstream_id: openai/gpt-oss-120b, provider: groq, input_usd_per_million: 0.33, output_usd_per_million: 0.71, quality_score: 70, param_values: *gpt_oss_effort}
+  # Preview on Groq; tools work and it answered in ~0.4 s in our test (23 Dec). Own free quota, separate from gpt-oss.
+  - {id: groq/qwen3.8-27b, upstream_id: qwen/qwen3.8-27b, provider: groq, input_usd_per_million: 0.80, output_usd_per_million: 4.00, quality_score: 75}
+  - {id: gemini-3.1-flash-lite, provider: gemini, input_usd_per_million: 0.25, output_usd_per_million: 1.50, quality_score: 60}
   - {id: gemini-3.5-flash-lite, provider: gemini, input_usd_per_million: 0.30, output_usd_per_million: 2.50, quality_score: 65}
   - {id: gemini-helium, provider: gemini, input_usd_per_million: 1.50, output_usd_per_million: 7.50, quality_score: 85}
   - {id: mock-small, provider: mock-alpha, input_usd_per_million: 0.05, output_usd_per_million: 0.10, quality_score: 10}

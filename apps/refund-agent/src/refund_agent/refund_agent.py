@@ -14,6 +14,7 @@ from refund_agent.agent_tools import AgentToolbox, ToolResult
 logger = logging.getLogger("refund_agent")
 
 MAX_HISTORY_MESSAGES = 40
+AUTO_MODEL = "auto"
 
 
 class Decision(StrEnum):
@@ -60,6 +61,7 @@ class AssistantTurn:
     tool_calls: list[ToolCall]
     # Tool calls exactly as the model sent them: Gemini needs its thought_signature back on the next turn.
     raw_tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    served_by: str = AUTO_MODEL
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,7 +90,7 @@ AgentEvent = ToolStarted | AgentStep | AgentReply
 
 class ChatModel(Protocol):
     async def next_turn(
-        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]], session_id: str
+        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]], session_id: str, model: str
     ) -> AssistantTurn: ...
 
 
@@ -99,11 +101,11 @@ class GatewayChatModel:
         self._prompt_reference = prompt_reference
 
     async def next_turn(
-        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]], session_id: str
+        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]], session_id: str, model: str
     ) -> AssistantTurn:
         # The SDK types messages as its own TypedDicts; plain dicts are what it sends anyway.
         completion = await self._openai_client.chat.completions.create(  # type: ignore[call-overload]
-            model="auto",
+            model=model,
             messages=messages,
             tools=tools,
             response_format=FINAL_ANSWER_FORMAT,
@@ -117,7 +119,12 @@ class GatewayChatModel:
             if call.type == "function"
         ]
         raw_tool_calls = [call.model_dump(exclude_none=True) for call in message.tool_calls or []]
-        return AssistantTurn(content=message.content, tool_calls=tool_calls, raw_tool_calls=raw_tool_calls)
+        return AssistantTurn(
+            content=message.content,
+            tool_calls=tool_calls,
+            raw_tool_calls=raw_tool_calls,
+            served_by=completion.model,
+        )
 
 
 class ChatHistory:
@@ -164,8 +171,11 @@ class RefundAgent:
         messages = [*await self._chat_history.load(session_id), {"role": "user", "content": customer_message}]
         steps: list[AgentStep] = []
         gateway_session = f"agent-{session_id}"
+        # The model that starts a reply finishes it: a second model mid-way distrusts the first one's steps.
+        model = AUTO_MODEL
         for _ in range(self._max_steps):
-            turn = await self._chat_model.next_turn(messages, self._toolbox.tool_definitions(), gateway_session)
+            turn = await self._chat_model.next_turn(messages, self._toolbox.tool_definitions(), gateway_session, model)
+            model = turn.served_by
             if not turn.tool_calls:
                 messages.append({"role": "assistant", "content": turn.content or ""})
                 await self._chat_history.save(session_id, messages)

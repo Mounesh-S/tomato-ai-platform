@@ -16,15 +16,18 @@ class RoutePlanner:
         in_route = [
             model for model in self._enabled_models if not route.candidate_models or model.id in route.candidate_models
         ]
-        planned_models = sorted(in_route, key=model_score)
+        # Equal scores (e.g. models not timed yet) go cheapest first.
+        planned_models = sorted(in_route, key=lambda model: (model_score(model), model.blended_usd_per_million))
 
         # A known model name goes first; unknown names and "auto" follow the route's strategy.
         requested = next((model for model in self._enabled_models if model.id == requested_model), None)
         if requested is not None:
             planned_models = [requested, *(model for model in planned_models if model.id != requested.id)]
 
-        # Outside the team's list, any other working model is still better than a failed request.
+        # Outside the team's list, any working model beats a failed request, and the quickest one beats a slow one.
+        fastest_first = score_for_strategy("fastest", self._latency_tracker, latency_kind)
         outside_route = sorted(
-            (model for model in self._enabled_models if model not in planned_models), key=model_score
+            (model for model in self._enabled_models if model not in planned_models),
+            key=lambda model: (fastest_first(model), model.blended_usd_per_million),
         )
         return planned_models + outside_route
