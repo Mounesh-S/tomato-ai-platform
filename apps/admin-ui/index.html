@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tomato admin</title>
+<meta name="description" content="Admin console for the Tomato LLM gateway: traffic and latency dashboard, teams and keys, routing policies, prompts and evals, and request traces.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#e5322d">
+<link rel="icon" href="/admin/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/admin/css/admin.css">
+<script type="module" src="/admin/js/main.js"></script>
+</head>
+<body>
+<section class="login" id="login" hidden>
+  <form class="login-card" id="login-form">
+    <div class="brand"><img src="/admin/favicon.svg" width="30" height="30" alt="">Tomato</div>
+    <h1>Admin console</h1>
+    <p class="muted">Sign in with the admin password from the server's <code>.env</code>.</p>
+    <div class="field">
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+    </div>
+    <p class="error-text" id="login-error" role="alert"></p>
+    <button class="btn primary" id="login-button" type="submit">Sign in</button>
+  </form>
+</section>
+
+<div class="shell" id="app" hidden>
+  <nav class="nav" aria-label="Admin pages">
+    <div class="brand"><img src="/admin/favicon.svg" width="28" height="28" alt="">Tomato admin</div>
+    <div id="nav-links"></div>
+    <div class="spacer"></div>
+    <a href="/agent" target="_blank" rel="noopener">Refund agent ↗</a>
+    <a href="#" id="sign-out">Sign out</a>
+  </nav>
+  <div class="main">
+    <header class="topbar">
+      <h1 id="page-title">Dashboard</h1>
+      <div id="window-picker"></div>
+      <button class="btn icon-btn" id="refresh" type="button" aria-label="Refresh" title="Refresh"></button>
+    </header>
+    <main class="content" id="page" aria-live="polite"></main>
+  </div>
+</div>
+</body>
+</html>
