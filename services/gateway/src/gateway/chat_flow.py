@@ -126,8 +126,7 @@ class ChatCompletionFlow:
     async def _prepare(self, raw_body: bytes, options: TomatoOptions) -> PreparedChat:
         chat_request = parse_chat_request(raw_body)
         # Who the request is for, so one person stays on one side of an A/B test.
-        user = (chat_request.model_extra or {}).get("user")
-        subject = user if isinstance(user, str) and user else options.session_id or str(self._team.api_key_id)
+        subject = chat_request.user or options.session_id or str(self._team.api_key_id)
         route, experiment_arm = self._team.choose_route(options.route_name, subject)
         self._trace.describe_request(chat_request.model, chat_request.stream, route, experiment_arm)
         chat_body = await self._body_with_prompt(chat_request, options.prompt)

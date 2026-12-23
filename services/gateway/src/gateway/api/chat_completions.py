@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import uuid
 from typing import Annotated
 
@@ -10,6 +11,7 @@ from gateway.gateway_state import GatewayState, get_gateway_state
 from gateway.tracing.request_trace import RequestTrace
 from tomato_common.traces import TraceStatus
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -47,5 +49,8 @@ async def create_chat_completion(
         publish_trace(trace.finish(TraceStatus.CANCELLED, CLIENT_CLOSED_REQUEST))
         raise
     except Exception as error:
+        logger.exception("request %s failed unexpectedly", trace.request_id)
         publish_trace(trace.finish(TraceStatus.ERROR, 500, "internal_error", type(error).__name__))
-        raise
+        # A clean JSON answer keeps the connection usable; an unhandled crash made the proxy fail the next caller.
+        headers = {"X-Tomato-Request-Id": trace.request_id}
+        raise GatewayError(500, "internal_error", "The gateway hit an unexpected error", headers) from error
