@@ -1,8 +1,9 @@
 import time
+import uuid
 
 import pytest
 
-from gateway.guardrails.pii_redaction import PLACEHOLDER_NOTE, PiiRedaction
+from gateway.guardrails.pii_redaction import PLACEHOLDER_NOTE, PiiRedaction, pseudonymous_user
 
 
 @pytest.mark.parametrize(
@@ -189,3 +190,12 @@ def test_redaction_stays_fast_on_long_runs(text: str) -> None:
     started_at = time.perf_counter()
     PiiRedaction().redact_text(text)
     assert time.perf_counter() - started_at < 0.5
+
+
+def test_the_user_field_becomes_a_stable_id_that_hides_the_value_and_differs_per_team() -> None:
+    team_a, team_b = uuid.uuid4(), uuid.uuid4()
+    pseudonym = pseudonymous_user(team_a, "asha.k@gmail.com")
+
+    assert pseudonym == pseudonymous_user(team_a, "asha.k@gmail.com")
+    assert pseudonym != pseudonymous_user(team_b, "asha.k@gmail.com")
+    assert "asha" not in pseudonym

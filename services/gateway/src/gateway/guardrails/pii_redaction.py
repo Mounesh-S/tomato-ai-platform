@@ -1,4 +1,6 @@
+import hashlib
 import re
+import uuid
 from dataclasses import dataclass
 from typing import Any
 
@@ -213,3 +215,8 @@ class StreamRestorer:
             else:
                 function = matching_call.setdefault("function", {})
                 function["arguments"] = (function.get("arguments") or "") + held_text
+
+
+def pseudonymous_user(team_id: uuid.UUID, user: str) -> str:
+    # Providers only need a stable id to spot abuse; hashed per team, an email or phone in "user" stays private.
+    return "user-" + hashlib.sha256(f"{team_id}:{user}".encode()).hexdigest()[:24]

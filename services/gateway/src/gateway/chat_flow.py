@@ -11,7 +11,7 @@ from gateway.chat_request import ChatCompletionRequest, parse_chat_request
 from gateway.errors import GatewayError, invalid_request, json_response
 from gateway.gateway_state import GatewayState
 from gateway.guardrails.blocked_topics import reject_blocked_topics
-from gateway.guardrails.pii_redaction import PiiRedaction
+from gateway.guardrails.pii_redaction import PiiRedaction, pseudonymous_user
 from gateway.guardrails.response_format import AnswerCheck, answer_check_for, answer_errors
 from gateway.limits.token_usage import answer_characters_in_completion, usage_or_estimate
 from gateway.limits.usage_limiter import Reservation
@@ -138,6 +138,10 @@ class ChatCompletionFlow:
         else:
             chat_body["messages"] = redaction.redact_messages(chat_body["messages"])
         self._trace.record_pii_redacted(redaction.redacted_count)
+        if chat_request.user:
+            chat_body["user"] = pseudonymous_user(self._team.team_id, chat_request.user)
+        # Free-form caller notes that no provider needs and that may hold anything.
+        chat_body.pop("metadata", None)
         streams_from_provider = chat_request.stream and answer_check is None
         if not streams_from_provider:
             chat_body.pop("stream", None)
