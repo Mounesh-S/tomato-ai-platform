@@ -2,7 +2,7 @@ import time
 
 import pytest
 
-from gateway.caching.cache_key import cache_key_for, is_cacheable, literal_tokens
+from gateway.caching.cache_key import cache_key_for, is_cacheable, literal_tokens, meaning_flip_words
 from tests.unit.helpers import make_route
 
 ROUTE = make_route()
@@ -69,4 +69,30 @@ LONG_RUNS = ["a" * 200_000, "x@" * 100_000, "a1 " * 70_000]
 def test_literal_tokens_stays_fast_on_long_runs(text: str) -> None:
     started_at = time.perf_counter()
     literal_tokens(text)
+    assert time.perf_counter() - started_at < 0.5
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("How do I turn on two factor login?", "How do I turn off two factor login?"),
+        ("How do I enable two factor login?", "How do I disable two factor login?"),
+        ("Is it safe to take this with alcohol?", "Is it unsafe to take this with alcohol?"),
+        ("Should I approve this refund?", "Should I not approve this refund?"),
+        ("Can I log in?", "Why can't I log in?"),
+        ("क्या 2FA चालू करें?", "क्या 2FA बंद करें?"),
+    ],
+)
+def test_questions_with_opposite_meanings_never_share_an_answer(first: str, second: str) -> None:
+    assert cache_key_for(ask(first), ROUTE, "auto").scope_hash != cache_key_for(ask(second), ROUTE, "auto").scope_hash
+
+
+def test_the_same_negation_written_two_ways_still_shares_a_scope() -> None:
+    assert meaning_flip_words("Don't approve the refund") == meaning_flip_words("Do not approve the refund")
+
+
+@pytest.mark.parametrize("text", LONG_RUNS, ids=["letters", "at-signs", "short-ids"])
+def test_meaning_flip_words_stays_fast_on_long_runs(text: str) -> None:
+    started_at = time.perf_counter()
+    meaning_flip_words(text)
     assert time.perf_counter() - started_at < 0.5

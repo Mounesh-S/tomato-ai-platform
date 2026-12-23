@@ -142,8 +142,9 @@ What gives first, and the next step for each:
 
 - PII: names and addresses are caught only after a label ("मेरा नाम …", "पता: …"); a model can't compute on a
   masked value (asked for "the last four digits" of a masked phone, it can't know them).
-- Semantic cache: small embeddings miss negation ("refund" vs "do not refund" with no other difference);
-  numbers and IDs must match exactly, which removes the worst cases.
+- Semantic cache: small embeddings barely see negation or opposites. Numbers, IDs, negations and a list of
+  opposite words (on/off, enable/disable, safe/unsafe, approve/reject, Hindi नहीं/मत/बंद/चालू) must match
+  exactly before two questions are compared; an opposite outside that list can still slip through.
 - The platform cap is soft: requests already running finish, so a day can end slightly over.
 - One VM: no high availability. Gateways are stateless, so more replicas behind Caddy is the next step;
   PgBouncer comes with them.
