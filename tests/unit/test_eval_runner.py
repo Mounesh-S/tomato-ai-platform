@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 
 from eval_runner.eval_runner import EvalRunner, RunnerSettings
@@ -83,3 +84,37 @@ async def test_resumed_run_skips_finished_calls() -> None:
     store, gateway = FakeStore({(ITEMS[0].item_id, 1, "model-a")}), FakeGateway()
     await make_runner(store, gateway).run_one(make_run(["model-a"]))
     assert len(gateway.calls) == 3
+
+
+class FlakyStore(FakeStore):
+    # The first claim and the first key both fail, as if Postgres timed out once.
+    def __init__(self) -> None:
+        super().__init__()
+        self.claims = 0
+        self.key_attempts = 0
+        self.run = make_run(["model-a"])
+
+    async def claim_next_run(self) -> ClaimedRun | None:
+        self.claims += 1
+        if self.claims == 1:
+            raise TimeoutError("database timed out")
+        return self.run if self.claims == 2 else None
+
+    async def create_run_key(self, team_id: uuid.UUID, rpm: int) -> IssuedKey:
+        self.key_attempts += 1
+        raise ConnectionResetError("database went away")
+
+    async def requeue_interrupted_runs(self) -> None:
+        return None
+
+
+async def test_database_errors_fail_the_run_but_never_stop_the_runner() -> None:
+    store = FlakyStore()
+    runner = make_runner(store, FakeGateway())
+    await runner.start()
+    await asyncio.sleep(0.35)
+    await runner.stop()
+
+    assert store.key_attempts == 1
+    assert store.status == "failed"
+    assert store.claims >= 3

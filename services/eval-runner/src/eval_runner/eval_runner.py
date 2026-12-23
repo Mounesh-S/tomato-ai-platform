@@ -3,8 +3,6 @@ import contextlib
 import logging
 from dataclasses import dataclass
 
-import asyncpg
-
 from eval_runner.eval_store import ClaimedRun, DatasetItem, EvalResult, EvalStore
 from eval_runner.gateway_client import GatewayClient
 from eval_runner.scorers import JudgeFailedError, Scorer, build_scorer
@@ -50,17 +48,18 @@ class EvalRunner:
         while True:
             try:
                 claimed_run = await self._eval_store.claim_next_run()
-            except (OSError, TimeoutError, asyncpg.PostgresError) as error:
-                logger.warning("could not check for eval runs: %r", error)
-                claimed_run = None
-            if claimed_run is None:
-                await asyncio.sleep(self._settings.poll_interval_s)
-                continue
-            await self.run_one(claimed_run)
+                if claimed_run is not None:
+                    await self.run_one(claimed_run)
+                    continue
+            except Exception:
+                # One database hiccup must not stop evals for good; the next poll tries again.
+                logger.exception("eval loop step failed")
+            await asyncio.sleep(self._settings.poll_interval_s)
 
     async def run_one(self, claimed_run: ClaimedRun) -> None:
-        run_key = await self._eval_store.create_run_key(claimed_run.team_id, self._settings.run_key_rpm)
+        run_key = None
         try:
+            run_key = await self._eval_store.create_run_key(claimed_run.team_id, self._settings.run_key_rpm)
             session_id = f"eval-run-{claimed_run.run_id}"
             scorer = build_scorer(
                 claimed_run.scorer, self._gateway_client, run_key.plain_key, session_id, claimed_run.judge_model
@@ -90,7 +89,8 @@ class EvalRunner:
             logger.exception("eval run %s failed", claimed_run.run_id)
             await self._eval_store.finish_run(claimed_run.run_id, "failed", repr(error)[:MAX_RUN_ERROR_LENGTH])
         finally:
-            await self._eval_store.revoke_key(run_key.key_id)
+            if run_key is not None:
+                await self._eval_store.revoke_key(run_key.key_id)
 
     async def _evaluate(
         self, claimed_run: ClaimedRun, eval_call: EvalCall, scorer: Scorer, api_key: str, session_id: str
