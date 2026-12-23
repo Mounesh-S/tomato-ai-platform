@@ -53,8 +53,8 @@ Postgres and Redis live only here). Containers run as non-root, read-only, with 
    token and ₹ budgets with the request's worst-case cost reserved, so parallel requests can't slip past. → 429.
 6. **Cache.** Exact repeat (hash) first, then same meaning (local bge-small embedding + pgvector) within the
    route's threshold. Never for PII, chaos tests, tools or high temperature. Skipped quietly when busy.
-7. **Providers.** The planner orders the route's models by strategy (cheapest, fastest by measured p50, best
-   quality); the executor tries them in order with retries, backoff, a per-model circuit breaker shared
+7. **Providers.** The planner orders the route's models by strategy (cheapest, fastest by each gateway's recent
+   average latency, an EWMA with smoothing 0.2, or best quality); the executor tries them in order with retries, backoff, a per-model circuit breaker shared
    in Redis, and `X-Tomato-Chaos: fail-provider=<name>` simulating an outage.
 8. **Answer.** JSON-schema answers are checked and repaired once; placeholders are restored, also across
    stream chunks; the real cost is settled and written to the ledger; the trace goes to a Redis stream.
@@ -113,6 +113,19 @@ breaker state, the platform's daily spend, and the trace stream.
 | Static bearer token for MCP | OAuth | Small surface for a read-only tool set; the database role is the real limit |
 | Word-overlap agreement for shadows | Embedding similarity | Keeps the embedding model free for the cache, which real requests wait on |
 | Regex PII with Hindi labels | An NER model | Fast and predictable on the hot path; misses unlabelled names (below) |
+
+## At 10× traffic
+
+What gives first, and the next step for each:
+
+1. **Gateway CPU on the semantic cache.** Each new question costs ~6 ms of embedding CPU, and the meaning
+   search scans the team's rows without a vector index. The burst guard already skips it under load; next are
+   more gateway replicas and an HNSW index on `cache_entries` once teams hold many entries.
+2. **One Redis.** Every request touches it (RPM, budgets, breaker, trace stream). It is fast, but it is a single
+   point of failure: next is a managed Redis with a replica.
+3. **Dashboard queries on `traces`.** p50/p95 use `percentile_cont` over raw rows, which slows as the table grows.
+   The trace worker writes through a `TraceWriter` interface, so ClickHouse (or rollup tables) can take over
+   without touching the gateway. Postgres connections come next, with PgBouncer.
 
 ## Security
 

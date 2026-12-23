@@ -12,7 +12,7 @@ const DEFAULT_ROUTE = "default";
 const ROUTE_NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const blendedPrice = model => (model.input_usd_per_million + model.output_usd_per_million) / 2;
 
-// The same ordering the gateway uses, so the preview matches what will really happen.
+// The gateway's ordering; for speed it uses each gateway's recent average, the preview uses the traces' p50.
 function plannedOrder(strategy, candidates, models) {
   const score = {
     cheapest: model => blendedPrice(model),
