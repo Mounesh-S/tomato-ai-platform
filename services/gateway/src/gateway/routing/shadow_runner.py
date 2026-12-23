@@ -10,6 +10,7 @@ from typing import Any
 import asyncpg
 
 from gateway.guardrails.response_format import AnswerCheck, answer_errors
+from gateway.limits.platform_spend_cap import PlatformSpendCap
 from gateway.limits.token_usage import answer_characters_in_completion, usage_or_estimate
 from gateway.providers.base import ChatBody, ProviderAdapter, ProviderError
 from tomato_common.provider_catalog import ModelConfig
@@ -80,6 +81,7 @@ class ShadowRunner:
         postgres_pool: asyncpg.Pool,
         provider_adapters: dict[str, ProviderAdapter],
         models: dict[str, ModelConfig],
+        platform_spend_cap: PlatformSpendCap,
         usd_to_inr: float,
         timeout_s: float,
         max_in_flight: int,
@@ -87,6 +89,7 @@ class ShadowRunner:
         self._postgres_pool = postgres_pool
         self._provider_adapters = provider_adapters
         self._models = models
+        self._platform_spend_cap = platform_spend_cap
         self._usd_to_inr = usd_to_inr
         self._timeout_s = timeout_s
         self._max_in_flight = max_in_flight
@@ -108,6 +111,8 @@ class ShadowRunner:
         model = self._models.get(shadow_test.model_id)
         adapter = self._provider_adapters.get(model.provider) if model else None
         if model is None or adapter is None:
+            return
+        if self._platform_spend_cap.reached_when_last_checked:
             return
         shadow_body = {name: value for name, value in chat_body.items() if name not in STREAM_ONLY_FIELDS}
         task = asyncio.create_task(self._shadow(team_id, adapter, model, shadow_body, main_answer, answer_check))
@@ -142,6 +147,7 @@ class ShadowRunner:
             usage = usage_or_estimate(completion.get("usage"), chat_body, answer_characters_in_completion(completion))
             prompt_tokens, completion_tokens = usage.prompt_tokens, usage.completion_tokens
             cost_micro_inr = model.cost_micro_inr(prompt_tokens, completion_tokens, self._usd_to_inr)
+            self._platform_spend_cap.add_in_background(cost_micro_inr)
             agreement = agreement_between(main_answer, answer_text_in(completion), tool_names_in(completion))
             schema_ok = None if answer_check is None else not answer_errors(answer_check, completion)[1]
         try:

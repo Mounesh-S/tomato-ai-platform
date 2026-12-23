@@ -7,6 +7,7 @@ from fastapi import FastAPI, Request
 from gateway.caching.response_cache import ResponseCache
 from gateway.caching.text_embedder import FastEmbedTextEmbedder
 from gateway.config_watcher import ConfigVersionWatcher
+from gateway.limits.platform_spend_cap import PlatformSpendCap
 from gateway.limits.usage_accounting import UsageAccounting
 from gateway.limits.usage_ledger import UsageLedger
 from gateway.limits.usage_limiter import UsageLimiter
@@ -69,6 +70,7 @@ async def set_up_gateway(app: FastAPI, connections: Connections) -> AsyncIterato
     )
     usage_ledger = UsageLedger(connections.postgres_pool)
     usage_limiter = UsageLimiter(connections.redis_client, usage_ledger, settings.reservation_ttl_s)
+    platform_spend_cap = PlatformSpendCap(connections.redis_client, settings.platform_daily_budget_inr)
     trace_publisher = TracePublisher(connections.redis_client)
     response_cache = ResponseCache(
         connections.postgres_pool,
@@ -84,6 +86,7 @@ async def set_up_gateway(app: FastAPI, connections: Connections) -> AsyncIterato
         connections.postgres_pool,
         provider_adapters,
         {model.id: model for model in provider_catalog.enabled_models()},
+        platform_spend_cap,
         provider_catalog.usd_to_inr,
         settings.shadow_timeout_s,
         settings.shadow_max_in_flight,
@@ -102,6 +105,7 @@ async def set_up_gateway(app: FastAPI, connections: Connections) -> AsyncIterato
         usage_accounting=UsageAccounting(
             usage_limiter,
             usage_ledger,
+            platform_spend_cap,
             provider_catalog.usd_to_inr,
             settings.default_reserved_completion_tokens,
             settings.max_reserved_completion_tokens,
@@ -125,6 +129,7 @@ async def set_up_gateway(app: FastAPI, connections: Connections) -> AsyncIterato
         await shadow_runner.stop()
         await response_cache.stop()
         await usage_limiter.wait_for_settlements()
+        await platform_spend_cap.wait_for_adds()
         await trace_publisher.stop()
         await usage_ledger.stop()
         await circuit_breaker.stop()

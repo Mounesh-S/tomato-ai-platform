@@ -1,5 +1,6 @@
 from typing import Any
 
+from gateway.limits.platform_spend_cap import PlatformSpendCap
 from gateway.limits.token_usage import TokenUsage, estimate_prompt_tokens
 from gateway.limits.usage_ledger import LedgerRow, UsageLedger
 from gateway.limits.usage_limiter import Reservation, UsageLimiter
@@ -13,12 +14,14 @@ class UsageAccounting:
         self,
         usage_limiter: UsageLimiter,
         usage_ledger: UsageLedger,
+        platform_spend_cap: PlatformSpendCap,
         usd_to_inr: float,
         default_completion_tokens: int,
         max_reserved_completion_tokens: int,
     ) -> None:
         self._usage_limiter = usage_limiter
         self._usage_ledger = usage_ledger
+        self._platform_spend_cap = platform_spend_cap
         self._usd_to_inr = usd_to_inr
         self._default_completion_tokens = default_completion_tokens
         self._max_reserved_completion_tokens = max_reserved_completion_tokens
@@ -26,6 +29,7 @@ class UsageAccounting:
     async def reserve(
         self, request_id: str, team: TeamContext, chat_body: dict[str, Any], planned_models: list[ModelConfig]
     ) -> Reservation:
+        await self._platform_spend_cap.check()
         prompt_tokens = estimate_prompt_tokens(chat_body)
         requested_tokens = chat_body.get("max_completion_tokens") or chat_body.get("max_tokens")
         # A huge max_tokens would lock the team's whole budget until it settles, so cap the hold.
@@ -46,6 +50,7 @@ class UsageAccounting:
             token_usage.prompt_tokens, token_usage.completion_tokens, self._usd_to_inr
         )
         self._usage_limiter.settle_in_background(reservation, token_usage.total_tokens, cost_micro_inr)
+        self._platform_spend_cap.add_in_background(cost_micro_inr)
         team = reservation.team
         self._usage_ledger.record(
             LedgerRow(

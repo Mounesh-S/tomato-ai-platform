@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from gateway.guardrails.response_format import JsonSchemaCheck
+from gateway.limits.platform_spend_cap import PlatformSpendCap
 from gateway.providers.base import ChatBody, ProviderError
 from gateway.routing.shadow_runner import MainAnswer, ShadowRunner, ShadowTest, agreement_between
 from tests.unit.helpers import ScriptedProvider, make_model
@@ -25,7 +26,9 @@ def main_answer(text: str | None = "ok", tool_names: frozenset[str] | None = fro
 def runner_with(provider: ScriptedProvider, max_in_flight: int = 4) -> tuple[ShadowRunner, AsyncMock]:
     postgres_pool = AsyncMock()
     models = {SHADOW_MODEL.id: SHADOW_MODEL}
-    return ShadowRunner(postgres_pool, {provider.name: provider}, models, 90.0, 5.0, max_in_flight), postgres_pool
+    spend_cap = PlatformSpendCap(AsyncMock(), daily_budget_inr=0)
+    runner = ShadowRunner(postgres_pool, {provider.name: provider}, models, spend_cap, 90.0, 5.0, max_in_flight)
+    return runner, postgres_pool
 
 
 async def finished(runner: ShadowRunner) -> None:

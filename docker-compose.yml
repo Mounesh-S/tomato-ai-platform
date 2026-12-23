@@ -6,6 +6,7 @@ x-app-environment: &app-environment
   TOMATO_EVAL_HOOKS: ${TOMATO_EVAL_HOOKS:-0}
   TOMATO_ENABLE_MOCK: ${TOMATO_ENABLE_MOCK:-0}
   MOCK_LATENCY_MS: ${MOCK_LATENCY_MS:-50}
+  PLATFORM_DAILY_BUDGET_INR: ${PLATFORM_DAILY_BUDGET_INR:-0}
 
 x-python-service: &python-service
   restart: unless-stopped

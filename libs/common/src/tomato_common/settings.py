@@ -70,6 +70,8 @@ class Settings(BaseSettings):
     # About 6 ms each on 2 CPUs, so at most ~12 ms of waiting before the cache steps aside.
     embedding_max_pending: int = 2
     shadow_timeout_s: float = 30.0
+    # All teams together, per UTC day; 0 turns the cap off. Set it on any public deployment.
+    platform_daily_budget_inr: float = 0.0
     # Shadow calls in flight per gateway; beyond this a sampled request is simply not shadowed.
     shadow_max_in_flight: int = 4
 

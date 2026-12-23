@@ -26,7 +26,9 @@ DEVANAGARI_LETTERS = r"\u0900-\u0963\u0971-\u097F"
 WORD_END = r"(?=[\s।,.!?:;]|$)"
 # Labels of other fields; "फ़ोन" is typed both with a separate nukta and as one character.
 FIELD_LABELS = "फ\u093cोन|\u095eोन|फोन|मोबाइल|नंबर|पता|ईमेल|आधार|पैन"
-NAME_WORD = rf"(?!(?:है|हैं|था|थी|और|क्या|{FIELD_LABELS}){WORD_END})[{DEVANAGARI_LETTERS}A-Za-z]+"
+# Verbs and fillers that follow a name label without being a name, as in "मेरा नाम बताओ" (tell my name).
+NOT_NAMES = "है|हैं|था|थी|और|क्या|भी|नहीं|याद|बताओ|बताइए|बताएं|बताना|दोहराओ|दोहराइए|दोहराएं|लिखो|लिखिए|बदलो|बदलें"
+NAME_WORD = rf"(?!(?:{NOT_NAMES}|{FIELD_LABELS}){WORD_END})[{DEVANAGARI_LETTERS}A-Za-z]+"
 # A label only counts after an owner ("मेरा", "ग्राहक का") or before a form colon, so "इनाम" (reward)
 # or "मुझे पता नहीं" (I don't know) are left alone.
 OWNER_WORDS = r"(?:मेरा|मेरी|उसका|उसकी|उनका|उनकी|ग्राहक\s+का|घर\s+का)\s+"
@@ -53,6 +55,12 @@ PLACEHOLDER_PATTERN = re.compile(r"\[(?:" + "|".join(kind.label for kind in PII_
 # Text that may be the start of a placeholder cut in half by a stream chunk, like "[PHO" or "[PHONE_1".
 PARTIAL_PLACEHOLDER = re.compile(r"\[[A-Z]*(?:_\d*)?")
 MAX_PLACEHOLDER_LENGTH = 16
+# Models otherwise invent variants like "[PHONE_1_LAST_FOUR]", which can't be put back and reach the user as is.
+PLACEHOLDER_NOTE = (
+    "Some personal details in this conversation were replaced with placeholders such as [PHONE_1]. "
+    "When you mention one of those details, copy its placeholder exactly as written; never change, shorten, "
+    "split or invent placeholders."
+)
 # Message fields that can repeat a placeholder; some models also show their reasoning to the caller.
 ANSWER_TEXT_FIELDS = ("content", "reasoning", "reasoning_content")
 
@@ -78,7 +86,8 @@ class PiiRedaction:
         return PLACEHOLDER_PATTERN.sub(lambda match: self._value_by_placeholder.get(match[0], match[0]), text)
 
     def redact_messages(self, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        return [self._redact_message(message) for message in messages]
+        redacted_messages = [self._redact_message(message) for message in messages]
+        return with_placeholder_note(redacted_messages) if self._value_by_placeholder else redacted_messages
 
     def restore_completion(self, completion: ChatBody) -> None:
         if not self._value_by_placeholder:
@@ -134,6 +143,13 @@ class PiiRedaction:
         if not isinstance(function.get("arguments"), str):
             return tool_call
         return {**tool_call, "function": {**function, "arguments": self.redact_text(function["arguments"])}}
+
+
+def with_placeholder_note(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    first = messages[0] if messages else {}
+    if first.get("role") in ("system", "developer") and isinstance(first.get("content"), str):
+        return [{**first, "content": f"{first['content']}\n\n{PLACEHOLDER_NOTE}"}, *messages[1:]]
+    return [{"role": "system", "content": PLACEHOLDER_NOTE}, *messages]
 
 
 class StreamRestorer:

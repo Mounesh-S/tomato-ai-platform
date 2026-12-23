@@ -1,6 +1,6 @@
 import pytest
 
-from gateway.guardrails.pii_redaction import PiiRedaction
+from gateway.guardrails.pii_redaction import PLACEHOLDER_NOTE, PiiRedaction
 
 
 @pytest.mark.parametrize(
@@ -49,8 +49,9 @@ def test_messages_and_tool_calls_are_redacted_and_answers_restored() -> None:
             },
         ]
     )
-    assert messages[0]["content"][0]["text"] == "refund to [EMAIL_1]"
-    assert messages[1]["tool_calls"][0]["function"]["arguments"] == '{"phone":"[PHONE_1]"}'
+    assert messages[0] == {"role": "system", "content": PLACEHOLDER_NOTE}
+    assert messages[1]["content"][0]["text"] == "refund to [EMAIL_1]"
+    assert messages[2]["tool_calls"][0]["function"]["arguments"] == '{"phone":"[PHONE_1]"}'
 
     completion = {
         "choices": [
@@ -153,9 +154,26 @@ def test_hindi_digits_and_hindi_labels_are_hidden(text: str, redacted: str) -> N
         "इनाम राशि ₹500 है",
         "मुझे पता नहीं कि ऑर्डर कब आएगा",
         "इस प्रोडक्ट का नाम क्या है?",
+        "मेरा नाम दोहराओ।",
+        "मेरा नाम भी बताइए",
         "ऑर्डर १०४२ की कीमत ₹२४९९ है",
         "पिनकोड ५६०००१",
     ],
 )
 def test_ordinary_hindi_text_is_left_alone(text: str) -> None:
     assert PiiRedaction().redact_text(text) == text
+
+
+def test_the_model_is_told_to_copy_placeholders_only_when_something_was_hidden() -> None:
+    plain = [{"role": "user", "content": "where is order 1042?"}]
+    assert PiiRedaction().redact_messages(plain) == plain
+
+    with_phone = PiiRedaction().redact_messages([{"role": "user", "content": "my phone is 9876543210"}])
+    assert with_phone[0] == {"role": "system", "content": PLACEHOLDER_NOTE}
+    assert with_phone[1]["content"] == "my phone is [PHONE_1]"
+
+    with_system = PiiRedaction().redact_messages(
+        [{"role": "system", "content": "Be brief."}, {"role": "user", "content": "call 9876543210"}]
+    )
+    assert with_system[0]["content"] == f"Be brief.\n\n{PLACEHOLDER_NOTE}"
+    assert len(with_system) == 2
