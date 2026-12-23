@@ -1,13 +1,19 @@
+from collections.abc import Iterator
 from typing import Any, Protocol
 
 import jsonschema
 import orjson
+import regex
+from referencing import Registry
+from referencing.exceptions import Unresolvable
 
 from gateway.errors import invalid_request
 from gateway.providers.base import ChatBody
 
 MAX_REPORTED_ERRORS = 5
 MAX_EXPECTED_CHARACTERS = 120
+PATTERN_TIMEOUT_S = 0.05
+REFERENCE_KEYS = ("$ref", "$dynamicRef")
 
 
 class AnswerCheck(Protocol):
@@ -25,20 +31,61 @@ class JsonObjectCheck:
 
 class JsonSchemaCheck:
     def __init__(self, schema: dict[str, Any]) -> None:
+        reject_unsafe_keywords(schema)
         try:
             jsonschema.Draft202012Validator.check_schema(schema)
         except jsonschema.SchemaError as error:
             message = f"response_format.json_schema.schema is not a valid JSON schema: {error.message}"
             raise invalid_request(message) from error
-        self._validator = jsonschema.Draft202012Validator(schema)
+        self._slow_patterns: set[str] = set()
+        # An empty registry fetches nothing: no outside $ref can reach a URL or file.
+        validator_class = jsonschema.validators.extend(  # type: ignore[no-untyped-call]
+            jsonschema.Draft202012Validator, {"pattern": self._check_pattern}
+        )
+        self._validator = validator_class(schema, registry=Registry())
 
     def find_errors(self, answer_text: str) -> list[str]:
         try:
             answer = orjson.loads(answer_text)
         except orjson.JSONDecodeError as error:
             return [f"not valid JSON: {error}"]
-        errors = sorted(self._validator.iter_errors(answer), key=lambda error: list(error.absolute_path))
+        try:
+            errors = sorted(self._validator.iter_errors(answer), key=lambda error: list(error.absolute_path))
+        except Unresolvable as error:
+            raise invalid_request("response_format.json_schema.schema has a $ref that points nowhere") from error
         return [broken_rule(error) for error in errors[:MAX_REPORTED_ERRORS]]
+
+    def _check_pattern(
+        self, validator: jsonschema.protocols.Validator, pattern: str, instance: object, schema: object
+    ) -> Iterator[jsonschema.ValidationError]:
+        if not isinstance(instance, str):
+            return
+        # Python's re can take minutes on a crafted pattern and stalls every request; regex can stop early.
+        if pattern not in self._slow_patterns:
+            try:
+                if regex.search(pattern, instance, timeout=PATTERN_TIMEOUT_S) is None:
+                    yield jsonschema.ValidationError("does not match the pattern")
+                return
+            except TimeoutError:
+                self._slow_patterns.add(pattern)
+        yield jsonschema.ValidationError("the pattern is too slow to check")
+
+
+def reject_unsafe_keywords(schema: object) -> None:
+    # Outside references would make the gateway fetch any URL or local file the client names.
+    if isinstance(schema, list):
+        for item in schema:
+            reject_unsafe_keywords(item)
+    if not isinstance(schema, dict):
+        return
+    for key in REFERENCE_KEYS:
+        reference = schema.get(key)
+        if isinstance(reference, str) and not reference.startswith("#"):
+            raise invalid_request(f"response_format.json_schema.schema: only local {key} values ('#...') are allowed")
+    if "patternProperties" in schema:
+        raise invalid_request("response_format.json_schema.schema: patternProperties is not supported")
+    for value in schema.values():
+        reject_unsafe_keywords(value)
 
 
 def broken_rule(error: jsonschema.ValidationError) -> str:

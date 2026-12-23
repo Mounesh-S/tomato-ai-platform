@@ -15,6 +15,7 @@ dev = [
     "fakeredis[lua]>=2.26",
     "openai>=1.60",
     "types-jsonschema>=4.23",
+    "types-regex>=2026.12.19.20261222",
 ]
 
 [tool.uv]

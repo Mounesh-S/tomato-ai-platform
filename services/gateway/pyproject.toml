@@ -9,6 +9,7 @@ dependencies = [
     "httpx>=0.28",
     "jsonschema>=4.23",
     "fastembed>=0.5",
+    "regex>=2024.11",
 ]
 
 [build-system]
