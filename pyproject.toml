@@ -2,7 +2,7 @@
 name = "tomato-ai-platform"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["tomato-common", "tomato-gateway", "tomato-control-plane", "tomato-trace-worker", "tomato-eval-runner", "tomato-refund-agent"]
+dependencies = ["tomato-common", "tomato-gateway", "tomato-control-plane", "tomato-trace-worker", "tomato-eval-runner", "tomato-mcp-server", "tomato-refund-agent"]
 
 [dependency-groups]
 dev = [
@@ -21,7 +21,7 @@ dev = [
 package = false
 
 [tool.uv.workspace]
-members = ["libs/common", "services/gateway", "services/control-plane", "services/trace-worker", "services/eval-runner", "apps/refund-agent"]
+members = ["libs/common", "services/gateway", "services/control-plane", "services/trace-worker", "services/eval-runner", "services/mcp-server", "apps/refund-agent"]
 
 [tool.uv.sources]
 tomato-common = { workspace = true }
@@ -30,6 +30,7 @@ tomato-control-plane = { workspace = true }
 tomato-trace-worker = { workspace = true }
 tomato-eval-runner = { workspace = true }
 tomato-refund-agent = { workspace = true }
+tomato-mcp-server = { workspace = true }
 
 [tool.ruff]
 line-length = 120

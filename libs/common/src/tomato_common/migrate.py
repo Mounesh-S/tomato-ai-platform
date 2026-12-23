@@ -69,8 +69,11 @@ async def apply_pending_migrations(connection: asyncpg.Connection, migrations: l
 
 async def migrate_database() -> None:
     logging.basicConfig(level=logging.INFO, format="%(name)s: %(message)s")
-    connection = await asyncpg.connect(**get_settings().postgres_connect_args())
+    settings = get_settings()
+    connection = await asyncpg.connect(**settings.postgres_connect_args())
     try:
+        # Migrations that grant rights to the app login read its name from here.
+        await connection.execute("SELECT set_config('tomato.app_db_user', $1, false)", settings.app_db_user)
         newly_applied = await apply_pending_migrations(connection, read_migration_files())
         logger.info("%d applied, database is up to date", len(newly_applied))
     finally:

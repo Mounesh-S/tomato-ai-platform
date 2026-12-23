@@ -22,6 +22,11 @@
 		}
 	}
 
+	# Read-only MCP tools; the service itself checks the bearer token.
+	handle /mcp {
+		reverse_proxy mcp-server:8000
+	}
+
 	handle /healthz {
 		reverse_proxy gateway:8000
 	}

@@ -80,6 +80,7 @@ services:
       DB_NAME: ${POSTGRES_DB:?set POSTGRES_DB in .env}
       DB_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
       DB_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      APP_DB_USER: ${APP_DB_USER:?set APP_DB_USER in .env}
     depends_on:
       postgres: { condition: service_healthy }
     networks: [backend]
@@ -152,6 +153,18 @@ services:
       control-plane: { condition: service_healthy }
     mem_limit: 256m
 
+  mcp-server:
+    <<: *python-service
+    build:
+      context: .
+      dockerfile: infra/python-service.Dockerfile
+      args: { PACKAGE: tomato-mcp-server, APP: "tomato_mcp.main:app" }
+    environment:
+      <<: *app-environment
+      MCP_TOKEN: ${MCP_TOKEN:-}
+      SITE_ADDRESS: ${SITE_ADDRESS:-}
+    mem_limit: 192m
+
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
@@ -166,6 +179,7 @@ services:
       gateway: { condition: service_healthy }
       control-plane: { condition: service_healthy }
       refund-agent: { condition: service_healthy }
+      mcp-server: { condition: service_healthy }
     networks: [edge]
     read_only: true
     tmpfs: [/tmp]

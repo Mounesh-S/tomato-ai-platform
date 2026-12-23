@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     db_name: str = "tomato"
     db_user: str = "tomato_app"
     db_password: SecretStr = SecretStr("")
+    # The app's own login, which migrations (run as the owner) grant rights to.
+    app_db_user: str = ""
 
     redis_host: str = "redis"
     redis_port: int = 6379
@@ -70,6 +72,10 @@ class Settings(BaseSettings):
     shadow_timeout_s: float = 30.0
     # Shadow calls in flight per gateway; beyond this a sampled request is simply not shadowed.
     shadow_max_in_flight: int = 4
+
+    # MCP server: off while the token is empty; the public domain is added to the allowed Host headers.
+    mcp_token: SecretStr = SecretStr("")
+    site_address: str = ""
 
     gateway_internal_url: str = "http://gateway:8000"
     eval_concurrency: int = 4

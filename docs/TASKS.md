@@ -38,7 +38,7 @@ One task at a time. For each task:
 | 24 | Admin APIs + dashboard numbers: p50/p95, errors, spend (M7, G1) | reporting queries | Add admin and dashboard APIs | done |
 | 25 | Admin UI: 5 pages (G1) | plain ES modules, no build step | Add admin UI | done |
 | 26 | Load test: 50 streams, overhead p95 < 50 ms (G2) | measuring speed | Add load test and results | done |
-| 27 | Bonus if time: Hindi PII, A/B routing, MCP server | extras | per bonus | Hindi PII, A/B and shadow done; MCP todo |
+| 27 | Bonus if time: Hindi PII, A/B routing, MCP server | extras | per bonus | done: Hindi PII, A/B, shadow, MCP |
 | 28 | README, ARCHITECTURE.md, AI usage log, submit | explaining the system | Write final docs | todo |
 
 Target days: 11–16 Tue 22, 17–19 Wed 23, 20–22 Thu 24, 23–25 Fri 25, 26–27 Sat 26, 28 Sun 27.

@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from control_plane.admin_auth import AdminOnly
+from tomato_common.metrics_queries import MODEL_ATTEMPTS
 from tomato_common.provider_catalog import get_provider_catalog
 from tomato_common.routing_names import breaker_state_key
 
@@ -81,20 +82,6 @@ LEFT JOIN routes r ON r.team_id = t.id AND r.name = 'default'
 WHERE $2::text IS NULL OR t.name ILIKE '%' || $2 || '%'
 ORDER BY coalesce(w.requests, 0) DESC, t.created_at DESC
 LIMIT 300
-"""
-# Every attempt counts, so a model that keeps failing behind a fallback still shows up.
-MODELS = """
-SELECT attempt->>'model_id' AS model_id, count(*) AS attempts,
-       count(*) FILTER (WHERE attempt->>'outcome' = 'succeeded') AS succeeded,
-       count(*) FILTER (WHERE attempt->>'outcome' = 'failed') AS failed,
-       count(*) FILTER (WHERE attempt->>'outcome' = 'circuit_open') AS skipped,
-       percentile_cont(0.5) WITHIN GROUP (ORDER BY (attempt->>'duration_ms')::float)
-           FILTER (WHERE attempt->>'outcome' = 'succeeded') AS p50_ms,
-       percentile_cont(0.95) WITHIN GROUP (ORDER BY (attempt->>'duration_ms')::float)
-           FILTER (WHERE attempt->>'outcome' = 'succeeded') AS p95_ms
-FROM traces, jsonb_array_elements(attempts) AS attempt
-WHERE started_at >= now() - make_interval(mins => $1)
-GROUP BY 1
 """
 MODEL_SPEND = """
 SELECT model_id, coalesce(sum(cost_micro_inr), 0) AS cost_micro_inr FROM traces
@@ -286,7 +273,9 @@ async def list_models(request: Request, _: AdminOnly, window_minutes: WindowMinu
         for model in get_provider_catalog().models.values()
         if not get_provider_catalog().providers[model.provider].is_mock
     ]
-    attempt_stats = {row["model_id"]: row for row in await connections.postgres_pool.fetch(MODELS, window_minutes)}
+    attempt_stats = {
+        row["model_id"]: row for row in await connections.postgres_pool.fetch(MODEL_ATTEMPTS, window_minutes)
+    }
     spend = {
         row["model_id"]: row["cost_micro_inr"]
         for row in await connections.postgres_pool.fetch(MODEL_SPEND, window_minutes)
