@@ -9,7 +9,7 @@ import asyncpg
 import orjson
 
 from gateway.caching.cache_key import CacheKey
-from gateway.caching.text_embedder import TextEmbedder
+from gateway.caching.text_embedder import EmbedderBusyError, TextEmbedder
 from gateway.providers.base import ChatBody
 
 logger = logging.getLogger("response_cache")
@@ -82,6 +82,9 @@ class ResponseCache:
             closest = await self._postgres_pool.fetchrow(
                 FIND_CLOSEST_ANSWER, team_id, cache_key.scope_hash, vector_literal(question_embedding)
             )
+        except EmbedderBusyError:
+            # Under a burst only the meaning match is skipped; exact repeats were already checked.
+            return CacheLookup(CacheResult.MISS)
         except CACHE_ERRORS as error:
             logger.warning("cache lookup failed, answering without it: %r", error)
             return CacheLookup(CacheResult.MISS)

@@ -5,6 +5,7 @@ x-app-environment: &app-environment
   REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
   TOMATO_EVAL_HOOKS: ${TOMATO_EVAL_HOOKS:-0}
   TOMATO_ENABLE_MOCK: ${TOMATO_ENABLE_MOCK:-0}
+  MOCK_LATENCY_MS: ${MOCK_LATENCY_MS:-50}
 
 x-python-service: &python-service
   restart: unless-stopped

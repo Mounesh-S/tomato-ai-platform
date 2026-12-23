@@ -45,6 +45,28 @@ uv run pytest tests/unit          # fast, no services needed
 uv run pytest tests/contract      # the judges' contract, against the running stack
 ```
 
+## Load test
+
+50 concurrent streaming requests against a stack that only has the mock provider (no real keys, no cost):
+
+```bash
+TOMATO_ENABLE_MOCK=1 TOMATO_HTTP_PORT=8090 MOCK_LATENCY_MS=1000 GROQ_API_KEY= GEMINI_API_KEY= \
+  docker compose -p tomato-load up -d --build
+ADMIN_PASSWORD=<that stack's admin password> uv run python loadtest/stream_load.py --base-url http://localhost:8090
+```
+
+The script warms up with 100 requests on one team, then sends 500 on a fresh team (50 at a time, every question different, so the cache has to embed and search but never answers). Gateway overhead is the time before the answer starts that was not spent waiting on a provider, read back from that team's traces.
+
+Results on a 12-core laptop, 23 Dec 2026 (target: overhead p95 under 50 ms):
+
+| Mock answer time | Cache | Throughput | Overhead p50 / p95 |
+|---|---|---|---|
+| 1 s (like a real model) | on | 39 streams/s | 7.2 / 25.9 ms |
+| 1 s | bypassed | 39 streams/s | 0.9 / 3.1 ms |
+| 50 ms (worst case: 7× more requests a second) | on | 293 streams/s | 18.6 / 50.4 ms |
+
+Almost all of the overhead is the cache's embedding model (~6 ms of CPU per question). When more than two questions are already waiting for it, the gateway skips only the meaning match for that request (exact repeats are still served), so a burst never queues behind the model.
+
 ## AI usage log
 
 | Date | Tool | Used for |

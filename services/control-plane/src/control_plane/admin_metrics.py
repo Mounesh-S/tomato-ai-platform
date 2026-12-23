@@ -32,7 +32,7 @@ SELECT count(*) AS requests,
        count(*) FILTER (WHERE cache_result IS NOT NULL) AS cacheable,
        count(*) FILTER (WHERE cache_result IN ('exact_hit', 'semantic_hit')) AS cache_hits,
        count(DISTINCT team_id) AS active_teams
-FROM traces WHERE started_at >= now() - make_interval(mins => $1)
+FROM traces WHERE started_at >= now() - make_interval(mins => $1) AND ($2::uuid IS NULL OR team_id = $2)
 """
 # Every bucket is listed, empty ones as zero, so charts show quiet periods instead of skipping them.
 TIME_SERIES = """
@@ -47,7 +47,7 @@ WITH buckets AS (
            count(*) FILTER (WHERE status = 'error' AND http_status < 500) AS rejected,
            percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) FILTER (WHERE status = 'ok') AS p95_ms,
            sum(cost_micro_inr) AS cost_micro_inr
-    FROM traces WHERE started_at >= now() - make_interval(mins => $1) GROUP BY 1
+    FROM traces WHERE started_at >= now() - make_interval(mins => $1) AND ($3::uuid IS NULL OR team_id = $3) GROUP BY 1
 )
 SELECT b.bucket, coalesce(s.requests, 0) AS requests, coalesce(s.errors, 0) AS errors,
        coalesce(s.rejected, 0) AS rejected, s.p95_ms, coalesce(s.cost_micro_inr, 0) AS cost_micro_inr
@@ -203,11 +203,13 @@ def trace_view(trace_row: Any) -> dict[str, Any]:  # noqa: ANN401 - an asyncpg R
 
 
 @router.get("/overview")
-async def get_overview(request: Request, _: AdminOnly, window_minutes: WindowMinutes = 1440) -> Overview:
+async def get_overview(
+    request: Request, _: AdminOnly, window_minutes: WindowMinutes = 1440, team_id: uuid.UUID | None = None
+) -> Overview:
     postgres_pool = request.app.state.connections.postgres_pool
     bucket_s = max(60, window_minutes * 60 // CHART_POINTS)
-    totals = await postgres_pool.fetchrow(OVERVIEW, window_minutes)
-    series_rows = await postgres_pool.fetch(TIME_SERIES, window_minutes, bucket_s)
+    totals = await postgres_pool.fetchrow(OVERVIEW, window_minutes, team_id)
+    series_rows = await postgres_pool.fetch(TIME_SERIES, window_minutes, bucket_s, team_id)
     return Overview(
         window_minutes=window_minutes,
         requests=totals["requests"],

@@ -70,7 +70,12 @@ async def set_up_gateway(app: FastAPI, connections: Connections) -> AsyncIterato
     trace_publisher = TracePublisher(connections.redis_client)
     response_cache = ResponseCache(
         connections.postgres_pool,
-        FastEmbedTextEmbedder(settings.embedding_model, settings.embedding_model_dir, settings.embedding_threads),
+        FastEmbedTextEmbedder(
+            settings.embedding_model,
+            settings.embedding_model_dir,
+            settings.embedding_threads,
+            settings.embedding_max_pending,
+        ),
         settings.cache_cleanup_interval_s,
     )
     app.state.gateway = GatewayState(

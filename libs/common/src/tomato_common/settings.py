@@ -65,6 +65,8 @@ class Settings(BaseSettings):
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     embedding_model_dir: Path = Path("/app/models")
     embedding_threads: int = 2
+    # About 6 ms each on 2 CPUs, so at most ~12 ms of waiting before the cache steps aside.
+    embedding_max_pending: int = 2
 
     gateway_internal_url: str = "http://gateway:8000"
     eval_concurrency: int = 4
