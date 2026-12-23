@@ -18,7 +18,10 @@ Codex 8/8/7/7/7/7, Gemini 10/10/9/10/9/10 (too generous: it missed every issue b
 | 5 | Budgets: one request can overshoot (₹1.10 on ₹0.01), and the hold uses the priciest model of all, so small budgets get false 429s with a month-long Retry-After (code + live) | `usage_limiter.py:53`, `usage_accounting.py:40` | Reject if this request doesn't fit; reserve at the route's models; short Retry-After when only holds block; count `n` |
 | 6 | Cache serves the opposite answer ("turn on 2FA" for "turn off") (live, both testers) | `cache_key.py` | Treat negation and on/off words like numbers: they must match |
 
-## Should fix (small)
+## Should fix (small) — all fixed on 23 Dec
+
+#7 keeps one deliberate rule: system messages are the team's own instructions and are not checked (DECISIONS 41).
+#8 hashes `user` per team and drops `metadata`; tool descriptions are the developer's text and stay as they are.
 
 | # | Problem | Where |
 |---|---|---|
