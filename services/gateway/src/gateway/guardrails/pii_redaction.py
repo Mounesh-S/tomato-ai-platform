@@ -41,7 +41,7 @@ ADDRESS_END = rf"(?=\s+है\s*(?:[।.!?]|$)|[\n।|]|[,\s]+(?:{FIELD_LABELS})
 # Where patterns overlap, the first kind that matches names the value; either way it is hidden.
 # Python's \d already matches Devanagari digits; only first-digit ranges need them spelled out.
 PII_KINDS = (
-    PiiKind("EMAIL", r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"),
+    PiiKind("EMAIL", r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"),
     PiiKind("PHONE", r"(?<![\w+])(?:\+?(?:91|९१)[ -]?|[0\u0966])?[6-9६-९](?:[ -]?\d){9}(?!\d)"),
     PiiKind("AADHAAR", r"(?<!\d)[2-9२-९]\d{3}[ -]?\d{4}[ -]?\d{4}(?!\d)"),
     # Any 5 letters, 4 digits, 1 letter: test PANs like ABCDE1234F skip the real holder-type letter.

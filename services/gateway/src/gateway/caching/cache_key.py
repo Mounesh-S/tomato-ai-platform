@@ -11,7 +11,8 @@ from gateway.team_lookup import RoutePolicy
 # Request fields that never change the answer, so they stay out of the key.
 NON_ANSWER_FIELDS = frozenset({"messages", "stream", "stream_options", "user", "metadata"})
 # Numbers and IDs must match exactly: "What is 2+2?" and "What is 2+3?" mean almost the same to the model.
-LITERAL_TOKENS = re.compile(r"[A-Za-z]*\d[\w.]*(?:\s*[-+*/^%=<>]\s*[A-Za-z]*\d[\w.]*)*")
+# Starting only where a letter run starts keeps long letter runs linear instead of quadratic.
+LITERAL_TOKENS = re.compile(r"(?<![A-Za-z])[A-Za-z]*\d[\w.]*(?:\s*[-+*/^%=<>]\s*[A-Za-z]*\d[\w.]*)*")
 
 
 @dataclass(frozen=True, slots=True)

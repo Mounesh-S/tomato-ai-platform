@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from gateway.guardrails.pii_redaction import PLACEHOLDER_NOTE, PiiRedaction
@@ -177,3 +179,13 @@ def test_the_model_is_told_to_copy_placeholders_only_when_something_was_hidden()
     )
     assert with_system[0]["content"] == f"Be brief.\n\n{PLACEHOLDER_NOTE}"
     assert len(with_system) == 2
+
+
+LONG_RUNS = ["a" * 200_000, "x@" * 100_000, "a1 " * 70_000]
+
+
+@pytest.mark.parametrize("text", LONG_RUNS, ids=["letters", "at-signs", "short-ids"])
+def test_redaction_stays_fast_on_long_runs(text: str) -> None:
+    started_at = time.perf_counter()
+    PiiRedaction().redact_text(text)
+    assert time.perf_counter() - started_at < 0.5

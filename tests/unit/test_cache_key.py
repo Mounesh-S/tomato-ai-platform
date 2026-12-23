@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from gateway.caching.cache_key import cache_key_for, is_cacheable, literal_tokens
@@ -58,3 +60,13 @@ def test_tools_randomness_and_many_answers_are_not_cached(chat_body: dict[str, o
 
 def test_plain_question_is_cacheable() -> None:
     assert is_cacheable(ask("hi", temperature=0.2), max_temperature=0.7)
+
+
+LONG_RUNS = ["a" * 200_000, "x@" * 100_000, "a1 " * 70_000]
+
+
+@pytest.mark.parametrize("text", LONG_RUNS, ids=["letters", "at-signs", "short-ids"])
+def test_literal_tokens_stays_fast_on_long_runs(text: str) -> None:
+    started_at = time.perf_counter()
+    literal_tokens(text)
+    assert time.perf_counter() - started_at < 0.5
