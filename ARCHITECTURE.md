@@ -50,7 +50,7 @@ Postgres and Redis live only here). Containers run as non-root, read-only, with 
 4. **Guardrails.** Blocked topics → 400. PII (email, phone, Aadhaar, PAN, Hindi digits and Hindi-labelled
    names and addresses) is swapped for placeholders like `[PHONE_1]`; the mapping lives only in this request.
 5. **Budget.** The platform's daily ₹ cap, then one Redis Lua script: per-key RPM, then the team's monthly
-   token and ₹ budgets with the request's worst-case cost reserved, so parallel requests can't slip past. → 429.
+   token and ₹ budgets: the prompt must fit and the worst case is held, so parallel requests can't slip past. → 429.
 6. **Cache.** Exact repeat (hash) first, then same meaning (local bge-small embedding + pgvector) within the
    route's threshold. Never for PII, chaos tests, tools or high temperature. Skipped quietly when busy.
 7. **Providers.** The planner orders the route's models by strategy (cheapest, fastest by each gateway's recent
@@ -67,9 +67,11 @@ next model in the route, then to models outside the route (fastest first). After
 breaker opens for that model in Redis, so every gateway skips it at once; one probe request later tests it
 again. The trace lists every attempt; the dashboard's model table shows the breaker.
 
-**A team hits its budget.** Each request reserves its worst-case ₹ before it runs. When spent + reserved
-would pass the budget, the request gets 429 `budget_exceeded` with `Retry-After` set to the next month. If
-Redis loses the counters, they are rebuilt from the Postgres ledger before deciding.
+**A team hits its budget.** Each request holds its worst case (prompt + longest allowed answer, × `n`, at the
+price of the model planned first) before it runs. It is refused with 429 `budget_exceeded` when the month's
+budget is used up or its prompt alone would not fit (`Retry-After`: next month), or when requests still running
+hold the rest (`Retry-After`: 2 s). Only the answer's length can run over, by at most one answer. If Redis loses
+the counters, they are rebuilt from the Postgres ledger before deciding.
 
 **Promote a prompt without a deploy.** A new version is added, an eval run compares v1 and v2 on a dataset
 (exact, JSON-field or AI-judge scoring) and marks the best; `PUT /api/prompts/{name}/labels/production` moves

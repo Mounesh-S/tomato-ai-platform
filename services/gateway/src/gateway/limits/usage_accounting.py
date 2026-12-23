@@ -3,7 +3,7 @@ from typing import Any
 from gateway.limits.platform_spend_cap import PlatformSpendCap
 from gateway.limits.token_usage import TokenUsage, estimate_prompt_tokens
 from gateway.limits.usage_ledger import LedgerRow, UsageLedger
-from gateway.limits.usage_limiter import Reservation, UsageLimiter
+from gateway.limits.usage_limiter import Reservation, SpendHold, UsageLimiter
 from gateway.team_lookup import TeamContext
 from tomato_common.provider_catalog import ModelConfig
 
@@ -30,20 +30,23 @@ class UsageAccounting:
         self, request_id: str, team: TeamContext, chat_body: dict[str, Any], planned_models: list[ModelConfig]
     ) -> Reservation:
         await self._platform_spend_cap.check()
+        return await self._usage_limiter.reserve(request_id, team, self.spend_hold(chat_body, planned_models))
+
+    def spend_hold(self, chat_body: dict[str, Any], planned_models: list[ModelConfig]) -> SpendHold:
         prompt_tokens = estimate_prompt_tokens(chat_body)
         requested_tokens = chat_body.get("max_completion_tokens") or chat_body.get("max_tokens")
         # A huge max_tokens would lock the team's whole budget until it settles, so cap the hold.
-        completion_tokens = min(
+        tokens_per_choice = min(
             requested_tokens or self._default_completion_tokens, self._max_reserved_completion_tokens
         )
-        # Fallback may end on any planned model, so reserve at the most expensive one's price.
-        worst_case_micro_inr = max(
-            (model.cost_micro_inr(prompt_tokens, completion_tokens, self._usd_to_inr) for model in planned_models),
-            default=0,
+        completion_tokens = tokens_per_choice * (chat_body.get("n") or 1)
+        # Priced at the model planned first, the one that answers unless it fails; a fallback settles at its own price.
+        first_model = planned_models[0] if planned_models else None
+        prompt_micro_inr = first_model.cost_micro_inr(prompt_tokens, 0, self._usd_to_inr) if first_model else 0
+        worst_case_micro_inr = (
+            first_model.cost_micro_inr(prompt_tokens, completion_tokens, self._usd_to_inr) if first_model else 0
         )
-        return await self._usage_limiter.reserve(
-            request_id, team, prompt_tokens + completion_tokens, worst_case_micro_inr
-        )
+        return SpendHold(prompt_tokens, prompt_micro_inr, prompt_tokens + completion_tokens, worst_case_micro_inr)
 
     def settle(self, reservation: Reservation, model: ModelConfig, token_usage: TokenUsage) -> int:
         cost_micro_inr = model.cost_micro_inr(
