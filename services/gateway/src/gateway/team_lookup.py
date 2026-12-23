@@ -9,13 +9,15 @@ import orjson
 from gateway.errors import GatewayError, invalid_request
 from gateway.routing.route_experiment import ExperimentArm, RouteExperiment
 from gateway.routing.shadow_runner import ShadowTest
-from tomato_common.api_keys import hash_api_key, key_from_authorization_header
+from tomato_common.api_keys import hash_api_key, key_from_authorization_header, looks_like_api_key
 
 DEFAULT_ROUTE_NAME = "default"
 MAX_CACHED_KEYS = 50_000
-# Keys are random, so an unknown key stays unknown: remembering misses stops floods of bad keys
+# Keys are random, so an unknown key stays unknown: remembering misses stops repeated bad keys
 # from reaching Postgres. Short, so a key created a moment ago still works soon.
 UNKNOWN_KEY_CACHE_TTL_S = 30.0
+# Kept apart from real keys, so a flood of made-up keys can't push real teams out of memory.
+MAX_UNKNOWN_KEYS = 4096
 
 FIND_TEAM_BY_KEY_HASH = """
 SELECT k.id AS api_key_id, k.rpm, t.id AS team_id, t.name AS team_name,
@@ -71,7 +73,7 @@ class TeamContext:
 @dataclass(frozen=True, slots=True)
 class CachedLookup:
     expires_at: float
-    team: TeamContext | None
+    team: TeamContext
 
 
 def unauthorized(message: str) -> GatewayError:
@@ -85,6 +87,7 @@ class TeamLookup:
         self._default_rpm = default_rpm
         self._cache_ttl_s = cache_ttl_s
         self._cached_lookups: OrderedDict[bytes, CachedLookup] = OrderedDict()
+        self._unknown_key_expiry: OrderedDict[bytes, float] = OrderedDict()
         # Bumped by forget_all, so a lookup that started before a config change is not cached.
         self._cache_generation = 0
 
@@ -92,18 +95,21 @@ class TeamLookup:
         plain_key = key_from_authorization_header(authorization_header)
         if plain_key is None:
             raise unauthorized("Missing 'Authorization: Bearer <key>' header")
+        if not looks_like_api_key(plain_key):
+            raise unauthorized("Invalid or revoked API key")
         key_hash = hash_api_key(plain_key)
         now = time.monotonic()
+        if self._unknown_key_expiry.get(key_hash, 0.0) > now:
+            raise unauthorized("Invalid or revoked API key")
         cached_lookup = self._cached_lookups.get(key_hash)
         if cached_lookup is not None and cached_lookup.expires_at > now:
             self._cached_lookups.move_to_end(key_hash)
-            team = cached_lookup.team
-        else:
-            generation_at_start = self._cache_generation
-            team_row = await self._postgres_pool.fetchrow(FIND_TEAM_BY_KEY_HASH, key_hash)
-            team = self._team_from_row(team_row) if team_row else None
-            if generation_at_start == self._cache_generation:
-                self._remember(key_hash, team, now)
+            return cached_lookup.team
+        generation_at_start = self._cache_generation
+        team_row = await self._postgres_pool.fetchrow(FIND_TEAM_BY_KEY_HASH, key_hash)
+        team = self._team_from_row(team_row) if team_row else None
+        if generation_at_start == self._cache_generation:
+            self._remember(key_hash, team, now)
         if team is None:
             raise unauthorized("Invalid or revoked API key")
         return team
@@ -111,13 +117,13 @@ class TeamLookup:
     def forget_all(self) -> None:
         self._cache_generation += 1
         self._cached_lookups.clear()
+        self._unknown_key_expiry.clear()
 
     def _remember(self, key_hash: bytes, team: TeamContext | None, now: float) -> None:
-        ttl_s = self._cache_ttl_s if team else UNKNOWN_KEY_CACHE_TTL_S
-        self._cached_lookups[key_hash] = CachedLookup(expires_at=now + ttl_s, team=team)
-        self._cached_lookups.move_to_end(key_hash)
-        if len(self._cached_lookups) > MAX_CACHED_KEYS:
-            self._cached_lookups.popitem(last=False)
+        if team is None:
+            remember_until(self._unknown_key_expiry, key_hash, now + UNKNOWN_KEY_CACHE_TTL_S, MAX_UNKNOWN_KEYS)
+        else:
+            remember_until(self._cached_lookups, key_hash, CachedLookup(now + self._cache_ttl_s, team), MAX_CACHED_KEYS)
 
     def _team_from_row(self, team_row: asyncpg.Record) -> TeamContext:
         routes = {
@@ -159,3 +165,11 @@ def shadow_test_from(shadow_json: str | None) -> ShadowTest | None:
         return None
     shadow_test = orjson.loads(shadow_json)
     return ShadowTest(shadow_test["model_id"], shadow_test["sample_percent"])
+
+
+def remember_until[Value](entries: OrderedDict[bytes, Value], key: bytes, value: Value, max_entries: int) -> None:
+    # Newest last; the oldest entry goes once the map is full.
+    entries[key] = value
+    entries.move_to_end(key)
+    if len(entries) > max_entries:
+        entries.popitem(last=False)

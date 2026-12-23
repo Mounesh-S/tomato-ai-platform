@@ -42,8 +42,9 @@ Postgres and Redis live only here). Containers run as non-root, read-only, with 
 
 `POST /v1/chat/completions` goes through one `ChatCompletionFlow`:
 
-1. **Key → team.** The SHA-256 of the bearer key is looked up (cached per gateway, cleared when the config
-   version changes, unknown keys remembered for 30 s so floods of bad keys never reach Postgres).
+1. **Key → team.** A key that doesn't have our keys' shape is refused at once; otherwise its SHA-256 is looked
+   up (cached per gateway, cleared when the config version changes). Unknown keys are remembered for 30 s in a
+   separate small list, so repeats skip Postgres and a flood of made-up keys can't push real teams out of memory.
 2. **Route.** `X-Tomato-Route` picks a named route; otherwise an A/B test may send this user to route B
    (sticky hash of the `user` field, session or key). `"model": "auto"` or an unknown model follows the route.
 3. **Prompt.** `X-Tomato-Prompt: name@label` pulls a versioned prompt from the registry; its params are defaults.

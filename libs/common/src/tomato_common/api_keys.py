@@ -1,4 +1,5 @@
 import hashlib
+import re
 import secrets
 import uuid
 from dataclasses import dataclass
@@ -8,6 +9,8 @@ import asyncpg
 INSERT_API_KEY = "INSERT INTO api_keys (team_id, key_hash, prefix, rpm) VALUES ($1, $2, $3, $4) RETURNING id"
 API_KEY_PREFIX = "tmt_"
 DISPLAY_PREFIX_LENGTH = 12
+# What generate_api_key makes: the prefix and 32 random bytes in URL-safe base64.
+API_KEY_SHAPE = re.compile(rf"{API_KEY_PREFIX}[A-Za-z0-9_-]{{43}}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,6 +25,10 @@ def key_from_authorization_header(authorization_header: str | None) -> str | Non
     if scheme.lower() != "bearer" or not plain_key.strip():
         return None
     return plain_key.strip()
+
+
+def looks_like_api_key(plain_key: str) -> bool:
+    return API_KEY_SHAPE.fullmatch(plain_key) is not None
 
 
 def hash_api_key(plain_key: str) -> bytes:
