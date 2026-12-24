@@ -37,6 +37,7 @@ EVENT_NAMES: dict[type, str] = {ToolStarted: "tool_started", AgentStep: "tool_fi
 @dataclasses.dataclass(frozen=True, slots=True)
 class AgentState:
     refund_agent: RefundAgent
+    shop_store: ShopStore
     visitor_limiter: FixedWindowLimiter
 
 
@@ -51,13 +52,15 @@ async def set_up_refund_agent(app: FastAPI, connections: Connections) -> AsyncIt
         timeout=GATEWAY_TIMEOUT_S,
         max_retries=0,
     )
+    shop_store = ShopStore(connections.postgres_pool)
     app.state.agent = AgentState(
         refund_agent=RefundAgent(
             GatewayChatModel(openai_client, PROMPT_NAME),
-            shop_toolbox(ShopStore(connections.postgres_pool)),
+            shop_toolbox(shop_store),
             ChatHistory(connections.redis_client, settings.refund_agent_history_ttl_s),
             settings.refund_agent_max_steps,
         ),
+        shop_store=shop_store,
         visitor_limiter=FixedWindowLimiter(
             connections.redis_client, "agent-chat", settings.refund_agent_messages_per_hour, window_s=3600
         ),
@@ -134,3 +137,12 @@ async def chat_live(
             yield orjson.dumps({"event": "error", "detail": gateway_error_text(error)}) + b"\n"
 
     return StreamingResponse(event_lines(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/agent/api/reset-demo-shop")
+async def reset_demo_shop(
+    request: Request, agent_state: Annotated[AgentState, Depends(get_agent_state)]
+) -> dict[str, int]:
+    # Public on purpose: it only clears mock refunds and tickets, and it counts against the visitor's message limit.
+    await check_visitor_limit(request, agent_state)
+    return dataclasses.asdict(await agent_state.shop_store.reset_demo())

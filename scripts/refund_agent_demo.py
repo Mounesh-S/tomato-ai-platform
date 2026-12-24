@@ -1,4 +1,4 @@
-"""Runs the refund agent's five demo cases against a running stack.
+"""Resets the demo shop, then runs the refund agent's five demo cases against a running stack.
 
 Usage: uv run python scripts/refund_agent_demo.py [base_url]   (default http://localhost:8080)
 """
@@ -23,6 +23,8 @@ DEMO_CASES = [
 def main() -> None:
     base_url = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8080"
     with httpx.Client(base_url=base_url, timeout=120) as client:
+        # Earlier runs or visitors may have refunded 1042 already; case 1 should show a real refund.
+        client.post("/agent/api/reset-demo-shop").raise_for_status()
         for number, (title, message) in enumerate(DEMO_CASES, start=1):
             response = client.post("/agent/api/chat", json={"session_id": f"demo-{uuid.uuid4()}", "message": message})
             print(f"\n{number}. {title}\n   customer: {message}")

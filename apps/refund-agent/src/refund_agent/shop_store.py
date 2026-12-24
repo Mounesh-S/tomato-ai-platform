@@ -31,6 +31,21 @@ INSERT INTO shop_escalations (order_id, reason) VALUES ($1, $2)
 ON CONFLICT (order_id) DO UPDATE SET order_id = EXCLUDED.order_id
 RETURNING id, (xmax = 0) AS created
 """
+# Migration 0008 seeds this order as already refunded; a reset keeps it so that demo case still works.
+SEEDED_REFUND_ORDER_ID = "1045"
+CLEAR_AGENT_REFUNDS = "DELETE FROM shop_refunds WHERE order_id <> $1"
+CLEAR_TICKETS = "DELETE FROM shop_escalations"
+
+
+@dataclass(frozen=True, slots=True)
+class ShopReset:
+    refunds_cleared: int
+    tickets_cleared: int
+
+
+def deleted_rows(command_status: str) -> int:
+    # asyncpg returns the command tag, e.g. "DELETE 3".
+    return int(command_status.rsplit(" ", 1)[1])
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,3 +111,9 @@ class ShopStore:
         if ticket_row is None:
             raise RuntimeError("ticket insert returned no row")
         return ticket_row["id"], ticket_row["created"]
+
+    async def reset_demo(self) -> ShopReset:
+        async with self._postgres_pool.acquire() as connection, connection.transaction():
+            refunds_status = await connection.execute(CLEAR_AGENT_REFUNDS, SEEDED_REFUND_ORDER_ID)
+            tickets_status = await connection.execute(CLEAR_TICKETS)
+        return ShopReset(deleted_rows(refunds_status), deleted_rows(tickets_status))

@@ -73,6 +73,8 @@
   }
   .flow li:not(:last-child)::after { content: ""; position: absolute; left: 12.5px; top: 30px; bottom: 2px; width: 1px; background: var(--line) }
   .flow b { color: var(--ink); font-weight: 600 }
+  .reset-shop { margin-top: 6px; padding: 4px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer }
+  .reset-shop:disabled { cursor: default; text-decoration: none }
   .note { font-size: 13px; color: var(--muted); margin: auto 0 0; padding: 0 4px }
 
   main { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; position: relative }
@@ -258,6 +260,7 @@
     <section>
       <h2>Try a demo order</h2>
       <div id="cases"></div>
+      <button class="reset-shop" id="reset-shop" type="button" title="Undo refunds and hand-overs made in this demo, so every case works again">Reset demo orders</button>
     </section>
     <section>
       <h2>What happens when you send</h2>
@@ -739,10 +742,20 @@
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); send(input.value) }
   });
   document.getElementById("human").onclick = () => send(HUMAN_TEXT);
-  document.getElementById("reset").onclick = () => {
+  function startNewChat() {
     chat = { sessionId: crypto.randomUUID(), messages: [] };
     saveChat();
     location.reload();
+  }
+  document.getElementById("reset").onclick = startNewChat;
+  const resetShop = document.getElementById("reset-shop");
+  resetShop.onclick = async () => {
+    resetShop.disabled = true;
+    resetShop.textContent = "Resetting…";
+    const response = await fetch("/agent/api/reset-demo-shop", { method: "POST" }).catch(() => null);
+    if (response?.ok) return startNewChat();
+    resetShop.textContent = response?.status === 429 ? "Too many tries, wait a bit" : "Couldn't reset, try again";
+    resetShop.disabled = false;
   };
   casesToggle.onclick = () => casesToggle.setAttribute("aria-expanded", String(app.classList.toggle("open")));
   document.getElementById("scrim").onclick = closeCases;
