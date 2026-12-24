@@ -17,6 +17,7 @@ export function trafficChart(series) {
     const barWidth = Math.max(2, step * 0.7);
     const yRequests = value => pad.top + plotHeight - (value / maxRequests) * plotHeight;
     const yLatency = value => pad.top + plotHeight - (value / maxLatency) * plotHeight;
+    const hasLatency = index => series[index]?.p95_ms != null;
     const chart = svg("svg", { role: "img", "aria-label": "Requests and p95 latency over time" });
     for (const tick of [0, 0.5, 1]) {
       const y = pad.top + plotHeight - tick * plotHeight;
@@ -30,8 +31,13 @@ export function trafficChart(series) {
       const ok = point.requests - point.errors;
       chart.append(svg("rect", { x, y: yRequests(ok), width: barWidth, height: (ok / maxRequests) * plotHeight, rx: 2, fill: "color-mix(in srgb, var(--brand) 35%, transparent)" }));
       if (point.errors) chart.append(svg("rect", { x, y: yRequests(point.requests), width: barWidth, height: (point.errors / maxRequests) * plotHeight, rx: 2, fill: "var(--no)" }));
-      // A quiet bucket breaks the line, so it never draws a slope across a time with no traffic.
-      if (point.p95_ms !== null) line += `${index && series[index - 1].p95_ms !== null ? "L" : "M"}${pad.left + index * step + step / 2},${yLatency(point.p95_ms)}`;
+      if (hasLatency(index)) {
+        const cx = pad.left + index * step + step / 2, cy = yLatency(point.p95_ms);
+        // A quiet bucket breaks the line, so it never draws a slope across a time with no traffic.
+        line += `${hasLatency(index - 1) ? "L" : "M"}${cx},${cy}`;
+        // A point between two quiet buckets has no segment to draw, so it gets a dot.
+        if (!hasLatency(index - 1) && !hasLatency(index + 1)) chart.append(svg("circle", { cx, cy, r: 3, fill: "var(--info)" }));
+      }
     });
     if (line) chart.append(svg("path", { d: line, fill: "none", stroke: "var(--info)", "stroke-width": 2, "stroke-linejoin": "round" }));
     const labels = [0, Math.floor(series.length / 2), series.length - 1];
