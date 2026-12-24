@@ -28,7 +28,7 @@ export function trafficChart(series) {
     series.forEach((point, index) => {
       const x = pad.left + index * step + (step - barWidth) / 2;
       const ok = point.requests - point.errors;
-      chart.append(svg("rect", { x, y: yRequests(point.requests), width: barWidth, height: (ok / maxRequests) * plotHeight, rx: 2, fill: "color-mix(in srgb, var(--brand) 35%, transparent)" }));
+      chart.append(svg("rect", { x, y: yRequests(ok), width: barWidth, height: (ok / maxRequests) * plotHeight, rx: 2, fill: "color-mix(in srgb, var(--brand) 35%, transparent)" }));
       if (point.errors) chart.append(svg("rect", { x, y: yRequests(point.requests), width: barWidth, height: (point.errors / maxRequests) * plotHeight, rx: 2, fill: "var(--no)" }));
       // A quiet bucket breaks the line, so it never draws a slope across a time with no traffic.
       if (point.p95_ms !== null) line += `${index && series[index - 1].p95_ms !== null ? "L" : "M"}${pad.left + index * step + step / 2},${yLatency(point.p95_ms)}`;
