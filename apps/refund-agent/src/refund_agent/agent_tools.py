@@ -9,6 +9,8 @@ from refund_agent.shop_store import ShopStore, rupees
 ORDER_ID_PATTERN = r"^\d{3,10}$"
 ORDER_SUMMARY_FIELDS = ("status", "total_inr", "delivered_days_ago", "delivery_delay_days", "items")
 PHONE_DIGITS = 10
+# The first run of digits, spaces and dashes; models sometimes add words around the number.
+PHONE_NUMBER = re.compile(r"\d[\d\s-]{8,}\d")
 
 ToolResult = dict[str, Any]
 
@@ -18,7 +20,7 @@ class OrderArguments(BaseModel):
 
 
 class PhoneArguments(BaseModel):
-    phone: str = Field(min_length=10, max_length=20, description="The customer's mobile number")
+    phone: str = Field(min_length=10, max_length=100, description="The customer's mobile number")
 
 
 class RefundArguments(OrderArguments):
@@ -64,8 +66,11 @@ class ListCustomerOrders:
         self._shop_store = shop_store
 
     async def run(self, arguments: PhoneArguments) -> ToolResult:
+        number = PHONE_NUMBER.search(arguments.phone)
+        if number is None:
+            return {"error": "no phone number found; ask the customer for it"}
         # "+91 98765 43210" and "9876543210" are the same number.
-        phone_digits = re.sub(r"\D", "", arguments.phone)[-PHONE_DIGITS:]
+        phone_digits = re.sub(r"\D", "", number.group())[-PHONE_DIGITS:]
         orders = await self._shop_store.customer_orders(phone_digits)
         return {"orders": orders} if orders else {"error": "no customer with that phone number"}
 

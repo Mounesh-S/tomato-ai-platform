@@ -75,8 +75,9 @@ MAX_PLACEHOLDER_LENGTH = 16
 # Models otherwise invent variants like "[PHONE_1_LAST_FOUR]", which can't be put back and reach the user as is.
 PLACEHOLDER_NOTE = (
     "Some personal details in this conversation were replaced with placeholders such as [PHONE_1]. "
-    "When you mention one of those details, copy its placeholder exactly as written; never change, shorten, "
-    "split or invent placeholders."
+    "Use a placeholder wherever you need that detail; in a tool argument give just the placeholder as the value, "
+    'like "[PHONE_1]", and the real value is put back for you. Copy placeholders exactly as written; never change, '
+    "shorten, split or invent them."
 )
 # Message fields that can repeat a placeholder; some models also show their reasoning to the caller.
 ANSWER_TEXT_FIELDS = ("content", "reasoning", "reasoning_content")
