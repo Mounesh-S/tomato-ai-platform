@@ -6,6 +6,8 @@ from pydantic import BaseModel
 
 from refund_agent.agent_tools import AgentToolbox, ToolResult
 from refund_agent.refund_agent import (
+    CLAIM_CHECKS,
+    UNBACKED_CLAIM_REPLY,
     AgentReply,
     AgentStep,
     AssistantTurn,
@@ -75,9 +77,29 @@ async def test_tool_call_then_answer() -> None:
     assert model.seen[1][-1] == {"role": "tool", "tool_call_id": "c1", "content": '{"refunded":true}'}
 
 
-async def test_claimed_refund_without_the_tool_is_not_believed() -> None:
-    agent_reply = await make_agent(ScriptedModel([final("Refunded!", "refunded")]), FakeIssueRefund()).reply("s1", "hi")
-    assert agent_reply.decision is Decision.ANSWERED
+async def test_claimed_refund_without_the_tool_is_sent_back_once() -> None:
+    tool = FakeIssueRefund()
+    model = ScriptedModel(
+        [
+            final("Refunded!", "refunded"),
+            AssistantTurn(None, [ToolCall("c1", "issue_refund", '{"order_id": "1042"}')]),
+            final("Your refund is done.", "refunded"),
+        ]
+    )
+    agent_reply = await make_agent(model, tool).reply("s1", "refund 1042")
+    assert model.seen[1][-1] == {"role": "user", "content": CLAIM_CHECKS[Decision.REFUNDED]}
+    assert tool.refunded == ["1042"]
+    assert agent_reply.decision is Decision.REFUNDED
+    assert agent_reply.reply == "Your refund is done."
+
+
+async def test_a_repeated_false_claim_never_reaches_the_customer() -> None:
+    tool = FakeIssueRefund()
+    model = ScriptedModel([final("Refunded!", "refunded"), final("Refunded, really!", "refunded")])
+    agent_reply = await make_agent(model, tool).reply("s1", "refund 1042")
+    assert tool.refunded == []
+    assert agent_reply.decision is Decision.UNRESOLVED
+    assert agent_reply.reply == UNBACKED_CLAIM_REPLY
 
 
 async def test_bad_tool_name_and_arguments_go_back_as_errors() -> None:

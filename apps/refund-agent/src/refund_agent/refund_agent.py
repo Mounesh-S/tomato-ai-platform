@@ -46,6 +46,13 @@ ACTION_DECISIONS = {
     "issue_refund": ("refunded", Decision.REFUNDED),
     "escalate_to_human": ("escalated", Decision.ESCALATED),
 }
+CLAIM_CHECKS = {
+    Decision.REFUNDED: "You told the customer the refund is done, but issue_refund was not called. "
+    "If the rules allow it, call issue_refund now; if not, correct your reply.",
+    Decision.ESCALATED: "You told the customer a person will follow up, but escalate_to_human was not called. "
+    "Call it now, or correct your reply.",
+}
+UNBACKED_CLAIM_REPLY = "Sorry, I couldn't finish that just now. Nothing has changed on your order; please try again."
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,13 +180,20 @@ class RefundAgent:
         gateway_session = f"agent-{session_id}"
         # The model that starts a reply finishes it: a second model mid-way distrusts the first one's steps.
         model = AUTO_MODEL
+        claim_checked = False
         for _ in range(self._max_steps):
             turn = await self._chat_model.next_turn(messages, self._toolbox.tool_definitions(), gateway_session, model)
             model = turn.served_by
             if not turn.tool_calls:
                 messages.append({"role": "assistant", "content": turn.content or ""})
+                reply_text, claimed = parse_answer(turn.content)
+                if not claim_checked and claimed in CLAIM_CHECKS and not actions_done(steps):
+                    # A model that says it acted without calling the tool gets one chance to really do it.
+                    claim_checked = True
+                    messages.append({"role": "user", "content": CLAIM_CHECKS[claimed]})
+                    continue
                 await self._chat_history.save(session_id, messages)
-                yield final_reply(turn.content, steps)
+                yield final_reply(reply_text, claimed, steps)
                 return
             messages.append(assistant_tool_message(turn))
             for tool_call in turn.tool_calls:
@@ -208,24 +222,29 @@ def assistant_tool_message(turn: AssistantTurn) -> dict[str, Any]:
     return {"role": "assistant", "content": turn.content, "tool_calls": tool_calls}
 
 
-def final_reply(content: str | None, steps: list[AgentStep]) -> AgentReply:
+def parse_answer(content: str | None) -> tuple[str, Decision]:
     try:
         answer = orjson.loads(content or "")
-        reply_text, claimed = str(answer["reply"]), Decision(answer["decision"])
+        return str(answer["reply"]), Decision(answer["decision"])
     except (orjson.JSONDecodeError, KeyError, TypeError, ValueError):
-        reply_text, claimed = content or "", Decision.ANSWERED
-    done_actions = {
+        return content or "", Decision.ANSWERED
+
+
+def actions_done(steps: list[AgentStep]) -> set[Decision]:
+    return {
         decision
         for step in steps
         for tool, (result_flag, decision) in ACTION_DECISIONS.items()
         if step.tool == tool and step.result.get(result_flag) is True
     }
-    if done_actions:
-        decision = Decision.REFUNDED if Decision.REFUNDED in done_actions else Decision.ESCALATED
-    elif claimed in (Decision.REFUNDED, Decision.ESCALATED):
-        # The model said it acted but no tool did: report what really happened.
+
+
+def final_reply(reply_text: str, claimed: Decision, steps: list[AgentStep]) -> AgentReply:
+    done = actions_done(steps)
+    if done:
+        return AgentReply(reply_text, Decision.REFUNDED if Decision.REFUNDED in done else Decision.ESCALATED, steps)
+    if claimed in CLAIM_CHECKS:
+        # Still claiming an action no tool did: the customer must not read that it happened.
         logger.warning("model claimed %s without the tool doing it", claimed)
-        decision = Decision.ANSWERED
-    else:
-        decision = claimed
-    return AgentReply(reply_text, decision, steps)
+        return AgentReply(UNBACKED_CLAIM_REPLY, Decision.UNRESOLVED, steps)
+    return AgentReply(reply_text, claimed, steps)
