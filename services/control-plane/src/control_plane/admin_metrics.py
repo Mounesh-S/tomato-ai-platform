@@ -155,6 +155,7 @@ class ModelRow(BaseModel):
     quality_score: int
     input_usd_per_million: float
     output_usd_per_million: float
+    blended_usd_per_million: float
     breaker: str
     attempts: int
     succeeded: int
@@ -295,6 +296,7 @@ async def list_models(request: Request, _: AdminOnly, window_minutes: WindowMinu
                 quality_score=model.quality_score,
                 input_usd_per_million=model.input_usd_per_million,
                 output_usd_per_million=model.output_usd_per_million,
+                blended_usd_per_million=model.blended_usd_per_million,
                 breaker=(breaker_state or b"closed").decode(),
                 attempts=attempts,
                 succeeded=stats["succeeded"] if stats else 0,

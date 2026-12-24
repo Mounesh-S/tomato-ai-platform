@@ -10,17 +10,17 @@ const STRATEGY_HELP = {
 const UNMEASURED_MS = 1000;
 const DEFAULT_ROUTE = "default";
 const ROUTE_NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
-const blendedPrice = model => (model.input_usd_per_million + model.output_usd_per_million) / 2;
+const cheaperFirst = (a, b) => a.blended_usd_per_million - b.blended_usd_per_million;
 
 // The gateway's ordering; for speed it uses each gateway's recent average, the preview uses the traces' p50.
 function plannedOrder(strategy, candidates, models) {
   const score = {
-    cheapest: model => blendedPrice(model),
+    cheapest: model => model.blended_usd_per_million,
     fastest: model => model.p50_ms ?? UNMEASURED_MS,
     best_quality: model => -model.quality_score,
   }[strategy];
-  const byScore = (a, b) => score(a) - score(b) || blendedPrice(a) - blendedPrice(b);
-  const fastestFirst = (a, b) => (a.p50_ms ?? UNMEASURED_MS) - (b.p50_ms ?? UNMEASURED_MS) || blendedPrice(a) - blendedPrice(b);
+  const byScore = (a, b) => score(a) - score(b) || cheaperFirst(a, b);
+  const fastestFirst = (a, b) => (a.p50_ms ?? UNMEASURED_MS) - (b.p50_ms ?? UNMEASURED_MS) || cheaperFirst(a, b);
   const inRoute = models.filter(model => !candidates.length || candidates.includes(model.id)).sort(byScore);
   const outside = models.filter(model => !inRoute.includes(model)).sort(fastestFirst);
   return { inRoute, outside };
@@ -33,7 +33,7 @@ function editor(teamId, routeName, savedRoute, models, onSaved, onDeleted) {
     const { inRoute, outside } = plannedOrder(route.strategy, route.candidates, models);
     preview.replaceChildren(
       ...inRoute.map((model, index) => h("li", { class: "row" }, chip(String(index + 1), "brand"), h("span", { text: model.id }),
-        h("span", { class: "muted num", text: `${fmt.ms(model.p50_ms)} · q${model.quality_score} · $${blendedPrice(model).toFixed(2)}/M` }))),
+        h("span", { class: "muted num", text: `${fmt.ms(model.p50_ms)} · q${model.quality_score} · $${model.blended_usd_per_million.toFixed(2)}/M` }))),
       outside.length ? h("li", { class: "muted", text: `If all fail: ${outside.slice(0, 4).map(model => model.id).join(", ")}${outside.length > 4 ? "…" : ""} (fastest first)` }) : null);
   };
   const help = h("p", { class: "muted", text: STRATEGY_HELP[route.strategy] });
