@@ -1,5 +1,5 @@
 import { api, query } from "../api.js";
-import { STATUS_TONE, chip, copyButton, empty, fmt, h, icon, openDialog, table } from "../ui.js";
+import { STATUS_TONE, chip, copyButton, empty, fmt, h, icon, openDialog, table, toast } from "../ui.js";
 
 const OUTCOME = { succeeded: ["ok", "check"], failed: ["no", "cross"], circuit_open: ["warn", "skip"] };
 
@@ -25,9 +25,11 @@ async function openTrace(requestId, navigate) {
     h("div", { class: "row" }, chip(trace.status, STATUS_TONE[trace.status]), trace.http_status ? chip(`HTTP ${trace.http_status}`) : null,
       trace.used_fallback ? chip("fallback", "warn") : null, trace.cache_result ? chip(`cache ${trace.cache_result.replace("_", " ")}`, "info") : null,
       h("span", { class: "muted", text: fmt.time(trace.started_at) })),
-    h("div", { class: "row" }, h("span", { class: "mono", text: trace.request_id }), copyButton(trace.request_id, "Copy id")),
+    h("div", { class: "row" }, h("span", { class: "mono", text: trace.request_id }), copyButton(trace.request_id, "Copy id"),
+      copyButton(`${location.origin}${location.pathname}#/traces?trace=${encodeURIComponent(trace.request_id)}`, "Copy link")),
     trace.error_message ? h("p", { class: "error-text", text: `${trace.error_type}: ${trace.error_message}` }) : null,
-    facts([["Team", trace.team_name], ["Model", trace.model_id ?? "—"], ["Asked for", trace.requested_model], ["Strategy", trace.strategy],
+    facts([["Team", trace.team_name], ["Model", trace.model_id ?? "—"], ["Asked for", trace.requested_model],
+      ["Route", trace.route_name], ["A/B side", trace.experiment_arm], ["Strategy", trace.strategy],
       ["Latency", fmt.ms(trace.latency_ms)], ["First token", fmt.ms(trace.first_token_ms)], ["Gateway overhead", fmt.ms(trace.gateway_overhead_ms)],
       ["Tokens in / out", `${trace.prompt_tokens} / ${trace.completion_tokens}${trace.usage_estimated ? " (est.)" : ""}`], ["Cost", fmt.inr(trace.cost_inr)],
       ["Stream", trace.stream ? "yes" : "no"], ["PII hidden", trace.pii_redacted_count], ["JSON repaired", trace.json_repair_used ? "yes" : "no"],
@@ -39,6 +41,7 @@ async function openTrace(requestId, navigate) {
 }
 
 export async function render({ params, navigate }) {
+  const showTrace = requestId => openTrace(requestId, navigate).catch(error => toast(error.message, "no"));
   const filters = { team: params.get("team"), session: params.get("session"), status: params.get("status"), model: params.get("model") };
   const [teams, models] = await Promise.all([api("/api/admin/teams?window_minutes=43200"), api("/api/admin/models")]);
   const teamPicker = h("select", { "aria-label": "Team" }, h("option", { value: "", text: "All teams" }),
@@ -72,12 +75,15 @@ export async function render({ params, navigate }) {
       { label: "Latency", align: "right", render: trace => fmt.ms(trace.latency_ms) },
       { label: "Tokens", align: "right", render: trace => fmt.count(trace.prompt_tokens + trace.completion_tokens) },
       { label: "Cost", align: "right", render: trace => fmt.inr(trace.cost_inr) },
-    ], seen, { onRow: trace => openTrace(trace.request_id, navigate) }) : empty("No traces match", "Every authenticated request is traced; try a wider filter."));
+    ], seen, { onRow: trace => showTrace(trace.request_id) }) : empty("No traces match", "Every authenticated request is traced; try a wider filter."));
   };
   more.addEventListener("click", load);
   await load();
+  if (params.get("trace")) showTrace(params.get("trace"));
+  const clear = Object.values(filters).some(Boolean)
+    ? h("button", { class: "btn", type: "button", text: "Clear filters", onclick: () => navigate("traces") }) : null;
   return h("section", { class: "card" },
     h("div", { class: "card-head" }, h("h2", { text: filters.session ? `Session ${filters.session}` : "Requests" }),
-      h("div", { class: "row" }, teamPicker, statusPicker, modelPicker, session)),
+      h("div", { class: "row" }, teamPicker, statusPicker, modelPicker, session, clear)),
     rows, h("div", { class: "row end" }, more));
 }

@@ -106,7 +106,8 @@ ORDER BY t.started_at DESC, t.id DESC
 LIMIT $7
 """  # noqa: S608 - only the constant column list is joined in
 TRACE_DETAIL = f"""
-SELECT {TRACE_COLUMNS}, t.error_message, t.attempts, t.route_name, t.strategy, t.usage_estimated, t.api_key_id
+SELECT {TRACE_COLUMNS}, t.error_message, t.attempts, t.route_name, t.experiment_arm, t.strategy,
+       t.usage_estimated, t.api_key_id
 FROM traces t JOIN teams tm ON tm.id = t.team_id WHERE t.request_id = $1
 """  # noqa: S608 - only the constant column list is joined in
 

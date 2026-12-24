@@ -31,7 +31,7 @@ curl -si $URL/v1/chat/completions -H "Authorization: Bearer $KEY" -H 'X-Tomato-C
 ```
 
 Every reply carries `X-Tomato-Request-Id`, `-Provider`, `-Model`, `-Route`, `-Fallback`, `-Attempts`, `-Cache` and
-`-Cost-Micro-Inr`; the request id opens its trace in the admin console.
+`-Cost-Micro-Inr`; `/admin/#/traces?trace=<request id>` opens that request's trace in the admin console.
 
 ## Feature status
 
