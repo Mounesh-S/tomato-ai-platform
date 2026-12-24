@@ -117,6 +117,35 @@ breaker state, the platform's daily spend, and the trace stream.
 | Word-overlap agreement for shadows | Embedding similarity | Keeps the embedding model free for the cache, which real requests wait on |
 | Regex PII with Hindi labels | An NER model | Fast and predictable on the hot path; misses unlabelled names (below) |
 
+## Short answers
+
+**Where does the hot path end?** When the caller has the answer: the last byte of the JSON, or the stream's
+`[DONE]`. Everything after it runs in the background and can't slow the reply: settling the budget in Redis,
+the ledger row (batched, retried on failure), the trace (an in-memory queue flushed to a Redis stream every
+half second), the shadow call, and saving a streamed answer to the cache. A non-streamed answer is saved to
+the cache before the reply, so a repeat sent the moment it arrives already hits.
+
+**How does the circuit breaker open and close?** One breaker per model, kept in Redis so every gateway worker
+sees the same state. It opens when, within 30 s, at least 5 calls were made and half or more failed. Only
+provider faults count: a 400 caused by the request itself counts as a success, because the provider is fine.
+After 30 s open, a Lua script lets exactly one probe call through (half-open). Only that probe's own result
+decides: success closes the breaker and clears the counts, failure opens it for another 30 s. A probe that
+never reports back is replaced after 30 s. The hot path reads a local copy of the states, refreshed every
+0.5 s, and touches Redis only to claim a probe or record a result.
+
+**How does the cache avoid a wrong answer?**
+- It is per team, and the key includes the route, the model asked for, every setting that changes the answer
+  and the whole conversation before the last question.
+- A same-meaning hit also needs the question's numbers, IDs, negations and opposite words (on/off, नहीं …) to
+  match exactly: "refund order 1042" never gets the answer for 1043, "turn off 2FA" never gets "turn on".
+- It never stores or serves: requests with personal data, chaos tests, tools or tool results, `n` > 1,
+  temperature above 0.7, errors, or answers that failed their JSON schema.
+- The similarity threshold and the TTL are set per route; `X-Tomato-Cache` (`exact_hit`, `semantic_hit` or `miss`)
+  shows which happened, and the trace records it.
+
+**What breaks first at 10× traffic?** The semantic cache's embedding CPU on the gateways, then the single
+Redis, then dashboard queries on `traces`: details and next steps below.
+
 ## At 10× traffic
 
 What gives first, and the next step for each:
