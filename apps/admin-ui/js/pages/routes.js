@@ -1,5 +1,5 @@
 import { api, query } from "../api.js";
-import { busy, chip, empty, field, fmt, h, openDialog, segmented, table, toast } from "../ui.js";
+import { busy, chip, confirmAction, empty, field, fmt, h, openDialog, segmented, table, toast } from "../ui.js";
 
 const STRATEGIES = [["cheapest", "Cheapest"], ["fastest", "Fastest"], ["best_quality", "Best quality"]];
 const STRATEGY_HELP = {
@@ -56,11 +56,14 @@ function editor(teamId, routeName, savedRoute, models, onSaved, onDeleted) {
   const errorLine = h("p", { class: "error-text", role: "alert" });
   const save = h("button", { class: "btn primary", type: "submit", text: `Save "${routeName}"` });
   const remove = routeName === DEFAULT_ROUTE ? null : h("button", { class: "btn", type: "button", text: "Delete route" });
-  remove?.addEventListener("click", () => busy(remove, async () => {
-    await api(`/api/admin/teams/${teamId}/routes/${routeName}`, { method: "DELETE" });
-    toast(`Route "${routeName}" deleted.`);
-    onDeleted();
-  }));
+  remove?.addEventListener("click", async () => {
+    if (!await confirmAction("Delete route?", `Route "${routeName}" and its settings are removed. This cannot be undone.`, "Delete route")) return;
+    busy(remove, async () => {
+      await api(`/api/admin/teams/${teamId}/routes/${routeName}`, { method: "DELETE" });
+      toast(`Route "${routeName}" deleted.`);
+      onDeleted();
+    });
+  });
   showPreview();
 
   const form = h("form", { class: "grid-2" },
@@ -162,9 +165,16 @@ function abTestCard(teamId, routeNames, experiment, refresh) {
   const actions = [start];
   if (experiment) {
     const stop = h("button", { class: "btn", type: "button", text: "Stop test" });
-    stop.addEventListener("click", () => call(stop, "", "DELETE", undefined, "Test stopped. Everyone is on the default route."));
+    stop.addEventListener("click", async () => {
+      if (!await confirmAction("Stop the A/B test?", "Everyone goes back to the default route. The numbers so far stay in the traces.", "Stop test")) return;
+      call(stop, "", "DELETE", undefined, "Test stopped. Everyone is on the default route.");
+    });
     const promote = h("button", { class: "btn", type: "button", text: `Make "${experiment.variant_route}" the default` });
-    promote.addEventListener("click", () => call(promote, "/promote", "POST", undefined, "The default route now has B's settings."));
+    promote.addEventListener("click", async () => {
+      const message = `The default route's settings are replaced by "${experiment.variant_route}"'s and the test ends. The old default settings are not kept.`;
+      if (!await confirmAction("Make B the default?", message, "Replace default")) return;
+      call(promote, "/promote", "POST", undefined, "The default route now has B's settings.");
+    });
     actions.unshift(stop, promote);
   }
   card.append(

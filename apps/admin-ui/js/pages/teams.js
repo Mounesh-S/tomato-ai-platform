@@ -1,5 +1,5 @@
 import { api, query } from "../api.js";
-import { bar, busy, chip, copyButton, empty, field, fmt, h, icon, openDialog, table, toast } from "../ui.js";
+import { bar, busy, chip, confirmAction, copyButton, empty, field, fmt, h, icon, openDialog, table, toast } from "../ui.js";
 
 function budgetCell(team) {
   if (team.budget_inr === null) return h("span", { class: "muted", text: `${fmt.inr(team.month_spend_inr)} · no limit` });
@@ -63,11 +63,15 @@ async function keysCard(team) {
       { label: "Created", render: key => fmt.ago(key.created_at) },
       { label: "", align: "right", render: key => key.revoked_at
         ? chip("revoked", "no")
-        : h("button", { class: "btn small danger", type: "button", text: "Revoke", onclick: event => busy(event.currentTarget, async () => {
-            await api(`/api/admin/teams/${team.id}/keys/${key.key_id}`, { method: "DELETE" });
-            toast("Key revoked.");
-            load();
-          }) }) },
+        : h("button", { class: "btn small danger", type: "button", text: "Revoke", onclick: async event => {
+            const button = event.currentTarget;
+            if (!await confirmAction("Revoke key?", `Apps using ${key.prefix}… stop working within a minute. This cannot be undone.`, "Revoke key")) return;
+            busy(button, async () => {
+              await api(`/api/admin/teams/${team.id}/keys/${key.key_id}`, { method: "DELETE" });
+              toast("Key revoked.");
+              load();
+            });
+          } }) },
     ], keys) : empty("No keys"));
   };
   create.addEventListener("click", () => busy(create, async () => {

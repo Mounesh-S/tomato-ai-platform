@@ -112,6 +112,19 @@ export function openDialog(title, body, { kind = "drawer", onClose } = {}) {
   return { dialog, close };
 }
 
+// Resolves true only when the action button is pressed; Cancel, Esc and the backdrop all count as no.
+export function confirmAction(title, message, actionLabel) {
+  return new Promise(resolve => {
+    let confirmed = false;
+    const cancel = h("button", { class: "btn", type: "button", text: "Cancel" });
+    const proceed = h("button", { class: "btn danger", type: "button", text: actionLabel });
+    const { close } = openDialog(title, h("div", { class: "dialog-body" }, h("p", { text: message }), h("div", { class: "row end" }, cancel, proceed)),
+      { kind: "modal", onClose: () => resolve(confirmed) });
+    cancel.addEventListener("click", close);
+    proceed.addEventListener("click", () => { confirmed = true; close() });
+  });
+}
+
 export function segmented(options, selected, onChange) {
   const group = h("div", { class: "seg", role: "group" });
   for (const [value, label] of options) {
