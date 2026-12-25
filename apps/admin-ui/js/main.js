@@ -3,7 +3,7 @@ import { empty, h, icon, segmented, skeleton, toast } from "./ui.js";
 
 // A new page = one entry here and one module in pages/.
 const PAGES = {
-  dashboard: { title: "Dashboard", icon: "dashboard", load: () => import("./pages/dashboard.js") },
+  dashboard: { title: "Dashboard", icon: "dashboard", load: () => import("./pages/dashboard.js"), refreshEveryMs: 30_000 },
   teams: { title: "Teams & keys", icon: "teams", load: () => import("./pages/teams.js") },
   routes: { title: "Routes & policies", icon: "routes", load: () => import("./pages/routes.js") },
   prompts: { title: "Prompts & evals", icon: "prompts", load: () => import("./pages/prompts.js") },
@@ -12,7 +12,7 @@ const PAGES = {
 const WINDOWS = [[60, "1 h"], [1440, "24 h"], [10_080, "7 d"], [43_200, "30 d"]];
 const WINDOW_KEY = "tomato-admin-window";
 
-const state = { windowMinutes: Number(localStorage.getItem(WINDOW_KEY)) || 1440, renderCount: 0 };
+const state = { windowMinutes: Number(localStorage.getItem(WINDOW_KEY)) || 1440, renderCount: 0, refreshTimer: 0 };
 const pageRoot = document.getElementById("page");
 
 function route() {
@@ -25,7 +25,8 @@ export function navigate(name, params = {}) {
   location.hash = `#/${name}${search ? `?${search}` : ""}`;
 }
 
-async function render() {
+async function render({ quiet = false } = {}) {
+  clearTimeout(state.refreshTimer);
   const { name, params } = route();
   const page = PAGES[name];
   const renderId = ++state.renderCount;
@@ -35,17 +36,26 @@ async function render() {
     if (link.dataset.page === name) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
-  pageRoot.replaceChildren(...skeleton(3));
+  if (!quiet) pageRoot.replaceChildren(...skeleton(3));
   try {
     const module = await page.load();
     const content = await module.render({ windowMinutes: state.windowMinutes, params, navigate, refresh: render });
     // A slower earlier render must not overwrite the page the user has since moved to.
-    if (renderId === state.renderCount) pageRoot.replaceChildren(...[content].flat());
+    if (renderId !== state.renderCount) return;
+    pageRoot.replaceChildren(...[content].flat());
+    if (page.refreshEveryMs) state.refreshTimer = setTimeout(refreshQuietly, page.refreshEveryMs, page.refreshEveryMs);
   } catch (error) {
-    if (renderId === state.renderCount && error.status !== 401) {
+    // A failed background refresh keeps the numbers already on screen.
+    if (renderId === state.renderCount && error.status !== 401 && !quiet) {
       pageRoot.replaceChildren(empty("Couldn't load this page", error.message));
     }
   }
+}
+
+function refreshQuietly(everyMs) {
+  // A hidden tab or the sign-in screen skips the fetch but keeps the schedule.
+  if (document.hidden || document.getElementById("app").hidden) state.refreshTimer = setTimeout(refreshQuietly, everyMs, everyMs);
+  else render({ quiet: true });
 }
 
 function buildChrome() {

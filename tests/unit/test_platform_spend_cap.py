@@ -3,6 +3,7 @@ import pytest
 
 from gateway.errors import GatewayError
 from gateway.limits.platform_spend_cap import PlatformSpendCap
+from tomato_common.routing_names import platform_spend_key, utc_day
 
 
 async def test_requests_stop_once_the_day_is_spent_and_say_when_it_resets() -> None:
@@ -36,3 +37,11 @@ async def test_a_zero_budget_means_no_cap_and_no_redis_calls() -> None:
     cap.add_in_background(10**12)
     await cap.check()
     assert not cap.reached_when_last_checked
+
+
+async def test_the_admin_dashboard_reads_the_same_counter_the_cap_writes() -> None:
+    redis_client = fakeredis.FakeAsyncRedis()
+    cap = PlatformSpendCap(redis_client, daily_budget_inr=1.0)
+    cap.add_in_background(250_000)
+    await cap.wait_for_adds()
+    assert int(await redis_client.get(platform_spend_key(utc_day()))) == 250_000

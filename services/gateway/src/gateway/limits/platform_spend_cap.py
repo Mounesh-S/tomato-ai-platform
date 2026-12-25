@@ -7,6 +7,7 @@ import redis.asyncio as aioredis
 from redis.exceptions import RedisError
 
 from gateway.errors import GatewayError
+from tomato_common.routing_names import platform_spend_key, utc_day
 
 logger = logging.getLogger("platform_spend_cap")
 
@@ -45,10 +46,10 @@ class PlatformSpendCap:
     async def is_reached(self) -> bool:
         if not self.enabled:
             return False
-        day = today()
+        day = utc_day()
         if day != self._known_day or time.monotonic() - self._checked_at >= CHECK_INTERVAL_S:
             try:
-                self._known_spend_micro_inr = int(await self._redis_client.get(spend_key(day)) or 0)
+                self._known_spend_micro_inr = int(await self._redis_client.get(platform_spend_key(day)) or 0)
             except RedisError as error:
                 # Redis trouble must not stop traffic; the per-team budgets still hold.
                 logger.warning("could not read platform spend: %r", error)
@@ -68,7 +69,7 @@ class PlatformSpendCap:
         if not self.enabled or cost_micro_inr <= 0:
             return
         self._known_spend_micro_inr += cost_micro_inr
-        add_task = asyncio.create_task(self._add(today(), cost_micro_inr))
+        add_task = asyncio.create_task(self._add(utc_day(), cost_micro_inr))
         self._pending_adds.add(add_task)
         add_task.add_done_callback(self._pending_adds.discard)
 
@@ -79,16 +80,8 @@ class PlatformSpendCap:
     async def _add(self, day: str, cost_micro_inr: int) -> None:
         try:
             async with self._redis_client.pipeline(transaction=True) as pipeline:
-                pipeline.incrby(spend_key(day), cost_micro_inr)
-                pipeline.expire(spend_key(day), KEY_TTL_S)
+                pipeline.incrby(platform_spend_key(day), cost_micro_inr)
+                pipeline.expire(platform_spend_key(day), KEY_TTL_S)
                 await pipeline.execute()
         except RedisError as error:
             logger.warning("could not record platform spend: %r", error)
-
-
-def today() -> str:
-    return datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%d")
-
-
-def spend_key(day: str) -> str:
-    return f"platform-spend:{day}"

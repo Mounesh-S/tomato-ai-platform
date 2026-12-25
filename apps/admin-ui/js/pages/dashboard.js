@@ -4,16 +4,27 @@ import { BREAKER_TONE, bar, chip, empty, fmt, h, table } from "../ui.js";
 
 const OVERHEAD_TARGET_MS = 50;
 
+function platformCapCard({ daily_budget_inr: budget, spent_today_inr: spent }) {
+  const head = h("div", { class: "card-head" }, h("h2", { text: "Platform cap today" }), budget ? null : chip("off"));
+  if (!budget) return h("section", { class: "card" }, head, h("p", { class: "muted", text: "Set PLATFORM_DAILY_BUDGET_INR to limit what all teams together spend in one day." }));
+  const used = spent / budget;
+  return h("section", { class: "card" }, head,
+    h("div", { class: "bars" }, h("div", { class: "item" }, h("span", { text: `${fmt.inr(spent)} of ${fmt.inr(budget)}` }), h("span", { class: "num", text: fmt.pct(used) }),
+      bar(used, used >= 1 ? "no" : used >= 0.8 ? "warn" : "ok"))),
+    h("p", { class: "muted", text: "All teams share it. When it is full, new requests get 429 until 00:00 UTC (5:30 am IST)." }));
+}
+
 function kpi(label, value, ...sub) {
   return h("div", { class: "kpi" }, h("div", { class: "label", text: label }), h("div", { class: "value", text: value }), h("div", { class: "sub" }, ...sub));
 }
 
 export async function render({ windowMinutes, navigate }) {
   const window = query({ window_minutes: windowMinutes });
-  const [overview, teams, models] = await Promise.all([
+  const [overview, teams, models, platformSpend] = await Promise.all([
     api(`/api/admin/overview?${window}`),
     api(`/api/admin/teams?${window}`),
     api(`/api/admin/models?${window}`),
+    api("/api/admin/platform-spend"),
   ]);
   const overheadOk = overview.overhead_p95_ms !== null && overview.overhead_p95_ms < OVERHEAD_TARGET_MS;
   const kpis = h("section", { class: "kpis", "aria-label": "Key numbers" },
@@ -57,5 +68,5 @@ export async function render({ windowMinutes, navigate }) {
         ], usedModels, { onRow: model => navigate("traces", { model: model.id }) })
       : empty("No model calls yet"));
 
-  return [kpis, traffic, h("div", { class: "grid-2" }, spend, health)];
+  return [kpis, platformCapCard(platformSpend), traffic, h("div", { class: "grid-2" }, spend, health)];
 }

@@ -9,7 +9,8 @@ from pydantic import BaseModel
 from control_plane.admin_auth import AdminOnly
 from tomato_common.metrics_queries import MODEL_ATTEMPTS
 from tomato_common.provider_catalog import get_provider_catalog
-from tomato_common.routing_names import breaker_state_key
+from tomato_common.routing_names import breaker_state_key, platform_spend_key, utc_day
+from tomato_common.settings import get_settings
 
 router = APIRouter(prefix="/api/admin")
 
@@ -168,6 +169,11 @@ class ModelRow(BaseModel):
     spend_inr: float
 
 
+class PlatformSpend(BaseModel):
+    daily_budget_inr: float
+    spent_today_inr: float
+
+
 class TracePage(BaseModel):
     traces: list[dict[str, Any]]
     next_cursor: str | None
@@ -226,6 +232,15 @@ async def get_overview(
             }
             for series_row in series_rows
         ],
+    )
+
+
+@router.get("/platform-spend")
+async def get_platform_spend(request: Request, _: AdminOnly) -> PlatformSpend:
+    # The same Redis counter the gateway checks, so the bar shows exactly what the cap sees.
+    spent_micro_inr = await request.app.state.connections.redis_client.get(platform_spend_key(utc_day()))
+    return PlatformSpend(
+        daily_budget_inr=get_settings().platform_daily_budget_inr, spent_today_inr=rupees(int(spent_micro_inr or 0))
     )
 
 
