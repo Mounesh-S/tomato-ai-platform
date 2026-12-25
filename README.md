@@ -13,9 +13,9 @@ refund-resolution agent that talks to LLMs only through the gateway.
 | What | Where | Login |
 |---|---|---|
 | Gateway (OpenAI-compatible) | `https://tomato-ai-gateway.duckdns.org/v1/chat/completions` | Key from `POST /api/eval/team` (below) |
-| Admin console | https://tomato-ai-gateway.duckdns.org/admin/ | Admin password: given in the submission form |
+| Admin console | https://tomato-ai-gateway.duckdns.org/admin/ | Test login for judging, password `judge-Xgotg6aABpb_8b63` | <!-- gitleaks:allow -->
 | Refund agent | https://tomato-ai-gateway.duckdns.org/agent | None (60 messages per hour per visitor) |
-| MCP tools | `https://tomato-ai-gateway.duckdns.org/mcp` | Bearer token: given in the submission form |
+| MCP tools | `https://tomato-ai-gateway.duckdns.org/mcp` | Bearer token `2ZMJbNqQERJTG4k48tsKux27hMKNDX3YfpFJDWDkK88` (read-only tools) | <!-- gitleaks:allow -->
 
 Try it in 60 seconds:
 
@@ -70,6 +70,7 @@ Set `TOMATO_ENABLE_MOCK=1` with no provider keys to run fully offline on the moc
 Read-only questions about the platform from any MCP client, for example Claude Code:
 
 ```bash
+MCP_TOKEN=2ZMJbNqQERJTG4k48tsKux27hMKNDX3YfpFJDWDkK88  # gitleaks:allow
 claude mcp add --transport http tomato https://tomato-ai-gateway.duckdns.org/mcp --header "Authorization: Bearer $MCP_TOKEN"
 # then ask: "Which team spent the most in the last day?"
 ```

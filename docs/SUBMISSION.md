@@ -13,4 +13,4 @@ Measured: 50 streams with gateway overhead p95 of 26 ms; live on Azure.
 - [ ] Contract suite passes against the live link
 - [ ] README: setup, .env.example, test logins, feature status, AI usage log
 - [ ] ARCHITECTURE.md: diagram, data model, trade-offs
-- [ ] Admin password and MCP token entered in the form's private field, not in the repo
+- [ ] Test logins in the README (the form has no private field); judge-only admin password, changed after judging
