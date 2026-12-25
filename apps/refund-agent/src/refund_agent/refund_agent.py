@@ -69,6 +69,7 @@ class AssistantTurn:
     # Tool calls exactly as the model sent them: Gemini needs its thought_signature back on the next turn.
     raw_tool_calls: list[dict[str, Any]] = field(default_factory=list)
     served_by: str = AUTO_MODEL
+    gateway_request_id: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,6 +90,8 @@ class AgentReply:
     reply: str
     decision: Decision
     steps: list[AgentStep] = field(default_factory=list)
+    # The gateway call that wrote this reply, so its trace can be opened in the admin console.
+    gateway_request_id: str = ""
 
 
 # What a running reply reports, in order: each tool as it starts and finishes, then the reply.
@@ -111,7 +114,7 @@ class GatewayChatModel:
         self, messages: list[dict[str, Any]], tools: list[dict[str, Any]], session_id: str, model: str
     ) -> AssistantTurn:
         # The SDK types messages as its own TypedDicts; plain dicts are what it sends anyway.
-        completion = await self._openai_client.chat.completions.create(  # type: ignore[call-overload]
+        raw_response = await self._openai_client.chat.completions.with_raw_response.create(  # type: ignore[call-overload]
             model=model,
             messages=messages,
             tools=tools,
@@ -119,6 +122,7 @@ class GatewayChatModel:
             extra_headers={"X-Tomato-Prompt": self._prompt_reference, "X-Tomato-Session": session_id},
             extra_body={"prompt_variables": {"today": datetime.date.today().isoformat()}},
         )
+        completion = raw_response.parse()
         message = completion.choices[0].message
         tool_calls = [
             ToolCall(call.id, call.function.name, call.function.arguments)
@@ -131,6 +135,7 @@ class GatewayChatModel:
             tool_calls=tool_calls,
             raw_tool_calls=raw_tool_calls,
             served_by=completion.model,
+            gateway_request_id=raw_response.headers.get("X-Tomato-Request-Id", ""),
         )
 
 
@@ -180,10 +185,12 @@ class RefundAgent:
         gateway_session = f"agent-{session_id}"
         # The model that starts a reply finishes it: a second model mid-way distrusts the first one's steps.
         model = AUTO_MODEL
+        gateway_request_id = ""
         claim_checked = False
         for _ in range(self._max_steps):
             turn = await self._chat_model.next_turn(messages, self._toolbox.tool_definitions(), gateway_session, model)
             model = turn.served_by
+            gateway_request_id = turn.gateway_request_id
             if not turn.tool_calls:
                 messages.append({"role": "assistant", "content": turn.content or ""})
                 reply_text, claimed = parse_answer(turn.content)
@@ -193,7 +200,7 @@ class RefundAgent:
                     messages.append({"role": "user", "content": CLAIM_CHECKS[claimed]})
                     continue
                 await self._chat_history.save(session_id, messages)
-                yield final_reply(reply_text, claimed, steps)
+                yield final_reply(reply_text, claimed, steps, gateway_request_id)
                 return
             messages.append(assistant_tool_message(turn))
             for tool_call in turn.tool_calls:
@@ -211,6 +218,7 @@ class RefundAgent:
             "Sorry, I couldn't finish checking this. Please share your order number and I'll try again.",
             Decision.UNRESOLVED,
             steps,
+            gateway_request_id,
         )
 
 
@@ -239,12 +247,13 @@ def actions_done(steps: list[AgentStep]) -> set[Decision]:
     }
 
 
-def final_reply(reply_text: str, claimed: Decision, steps: list[AgentStep]) -> AgentReply:
+def final_reply(reply_text: str, claimed: Decision, steps: list[AgentStep], gateway_request_id: str) -> AgentReply:
     done = actions_done(steps)
     if done:
-        return AgentReply(reply_text, Decision.REFUNDED if Decision.REFUNDED in done else Decision.ESCALATED, steps)
+        decision = Decision.REFUNDED if Decision.REFUNDED in done else Decision.ESCALATED
+        return AgentReply(reply_text, decision, steps, gateway_request_id)
     if claimed in CLAIM_CHECKS:
         # Still claiming an action no tool did: the customer must not read that it happened.
         logger.warning("model claimed %s without the tool doing it", claimed)
-        return AgentReply(UNBACKED_CLAIM_REPLY, Decision.UNRESOLVED, steps)
-    return AgentReply(reply_text, claimed, steps)
+        return AgentReply(UNBACKED_CLAIM_REPLY, Decision.UNRESOLVED, steps, gateway_request_id)
+    return AgentReply(reply_text, claimed, steps, gateway_request_id)

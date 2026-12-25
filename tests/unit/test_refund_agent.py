@@ -150,3 +150,12 @@ async def test_the_model_that_starts_a_reply_finishes_it() -> None:
     model = ScriptedModel([first, final("Done", "refunded")])
     await make_agent(model, FakeIssueRefund()).reply("s1", "refund 1042")
     assert model.models == ["auto", "model-a"]
+
+
+async def test_the_reply_points_to_the_gateway_call_that_wrote_it() -> None:
+    first = AssistantTurn(None, [ToolCall("c1", "issue_refund", '{"order_id": "1042"}')], gateway_request_id="req-1")
+    last = AssistantTurn(
+        orjson.dumps({"reply": "Done", "decision": "refunded"}).decode(), [], gateway_request_id="req-2"
+    )
+    agent_reply = await make_agent(ScriptedModel([first, last]), FakeIssueRefund()).reply("s1", "refund 1042")
+    assert agent_reply.gateway_request_id == "req-2"

@@ -138,6 +138,8 @@
   .icon-btn:hover { background: var(--raised); color: var(--ink) }
   .icon-btn.done { color: var(--ok) }
   @media (hover: none) { .icon-btn { opacity: 1 } }
+  .trace-link { margin-left: 4px; color: var(--muted) }
+  .trace-link:hover { color: var(--ink) }
 
   .result {
     display: flex; gap: 12px; align-items: center; border-radius: 16px; padding: 14px 16px; font-size: 14px;
@@ -512,6 +514,15 @@
       };
       meta.append(copy);
     }
+    const requestId = message.answer?.gateway_request_id;
+    if (requestId) {
+      // Opens in the admin console, which asks for the admin sign-in; the id alone shows nothing.
+      const trace = el("a", "trace-link", "View gateway trace");
+      trace.href = `/admin/#/traces?trace=${encodeURIComponent(requestId)}`;
+      trace.target = "_blank";
+      trace.rel = "noopener";
+      meta.append(trace);
+    }
     return meta;
   }
 
@@ -688,7 +699,7 @@
     }
     work.stop();
     const message = answer
-      ? { role: "agent", text: answer.reply, answer: { decision: answer.decision, steps: answer.steps }, time: Date.now() }
+      ? { role: "agent", text: answer.reply, answer: { decision: answer.decision, steps: answer.steps, gateway_request_id: answer.gateway_request_id }, time: Date.now() }
       : { role: "agent", text: failure, error: true, retry: text, time: Date.now() };
     chat.messages.push(message);
     saveChat();
