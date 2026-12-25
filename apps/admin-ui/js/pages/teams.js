@@ -1,6 +1,10 @@
 import { api, query } from "../api.js";
 import { bar, busy, chip, confirmAction, copyButton, empty, field, fmt, h, icon, openDialog, table, toast } from "../ui.js";
 
+const HIDE_EVAL_TEAMS_KEY = "tomato-admin-hide-eval-teams";
+// POST /api/eval/team names every team it makes eval-<random>.
+const isEvalTeam = team => team.name.startsWith("eval-");
+
 function budgetCell(team) {
   if (team.budget_inr === null) return h("span", { class: "muted", text: `${fmt.inr(team.month_spend_inr)} · no limit` });
   const used = team.budget_inr ? team.month_spend_inr / team.budget_inr : 1;
@@ -125,9 +129,17 @@ function createTeam(refresh) {
 export async function render({ windowMinutes, params, refresh }) {
   const search = h("input", { type: "search", placeholder: "Search teams", "aria-label": "Search teams", value: params.get("q") || "" });
   const listSlot = h("div");
-  const load = async () => {
-    const teams = await api(`/api/admin/teams?${query({ window_minutes: windowMinutes, q: search.value.trim() })}`);
-    listSlot.replaceChildren(teams.length ? table([
+  const hideEvalTeams = h("input", { type: "checkbox", checked: localStorage.getItem(HIDE_EVAL_TEAMS_KEY) === "1" });
+  const hideEvalLabel = h("span");
+  let teams = [];
+  const draw = () => {
+    const evalCount = teams.filter(isEvalTeam).length;
+    const shown = hideEvalTeams.checked ? teams.filter(team => !isEvalTeam(team)) : teams;
+    hideEvalLabel.textContent = `Hide eval teams (${evalCount})`;
+    const nothingShown = teams.length
+      ? empty("Only eval teams here", "Untick Hide eval teams to see them.")
+      : empty("No teams match", "Create one with New team.");
+    listSlot.replaceChildren(shown.length ? table([
       { label: "Team", render: team => h("strong", { text: team.name }) },
       { label: "Requests", align: "right", render: team => fmt.count(team.requests) },
       { label: "Errors", align: "right", render: team => fmt.pct(team.error_rate) },
@@ -135,16 +147,21 @@ export async function render({ windowMinutes, params, refresh }) {
       { label: "Spend this month", render: budgetCell },
       { label: "Keys", align: "right", render: team => team.active_keys },
       { label: "Routing", render: team => team.route ? chip(team.route.strategy.replace("_", " "), "info") : "—" },
-    ], teams, { onRow: team => openTeam(team, load) }) : empty("No teams match", "Create one with New team."));
+    ], shown, { onRow: team => openTeam(team, load) }) : nothingShown);
+  };
+  const load = async () => {
+    teams = await api(`/api/admin/teams?${query({ window_minutes: windowMinutes, q: search.value.trim() })}`);
+    draw();
     const wanted = params.get("team");
     const team = wanted && teams.find(candidate => candidate.id === wanted);
     if (team) { params.delete("team"); openTeam(team, load) }
   };
   let timer;
   search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(load, 250) });
+  hideEvalTeams.addEventListener("change", () => { localStorage.setItem(HIDE_EVAL_TEAMS_KEY, hideEvalTeams.checked ? "1" : "0"); draw() });
   await load();
   return h("section", { class: "card" },
-    h("div", { class: "card-head" }, h("h2", { text: "Teams" }), search,
+    h("div", { class: "card-head" }, h("h2", { text: "Teams" }), search, h("label", { class: "row" }, hideEvalTeams, hideEvalLabel),
       h("button", { class: "btn primary", type: "button", onclick: () => createTeam(load) }, icon("plus", 14), "New team")),
     listSlot);
 }
