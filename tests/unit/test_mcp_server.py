@@ -4,7 +4,7 @@ import httpx
 import pytest
 from starlette.responses import PlainTextResponse
 from starlette.types import Receive, Scope, Send
-from tomato_mcp.main import BearerTokenGate
+from tomato_mcp.main import BearerTokenGate, site_hosts
 from tomato_mcp.platform_report import PlatformReport, UnknownTeamError, bounded, share
 
 
@@ -43,3 +43,16 @@ async def test_an_unknown_team_name_is_reported_not_guessed() -> None:
     with pytest.raises(UnknownTeamError, match="list_teams"):
         await PlatformReport(postgres_pool).team_overview("nobody", 24)
     postgres_pool.fetch.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("site_address", "hosts"),
+    [
+        ("", []),
+        ("a.example", ["a.example"]),
+        ("a.example, b.example", ["a.example", "b.example"]),
+        ("a.example b.example", ["a.example", "b.example"]),
+    ],
+)
+def test_every_public_name_in_the_site_address_is_allowed(site_address: str, hosts: list[str]) -> None:
+    assert site_hosts(site_address) == hosts

@@ -1,5 +1,6 @@
 import contextlib
 import hmac
+import re
 from collections.abc import AsyncIterator, Awaitable
 from typing import Annotated, Any
 
@@ -138,10 +139,15 @@ async def livez(_: Request) -> PlainTextResponse:
     return PlainTextResponse("ok")
 
 
+def site_hosts(site_address: str) -> list[str]:
+    # SITE_ADDRESS uses Caddy's syntax, so it may list several names: "a.example, b.example".
+    return [host for host in re.split(r"[,\s]+", site_address) if host]
+
+
 def build_app() -> Starlette:
     settings = get_settings()
     local_hosts = [f"localhost:{settings.http_port}", f"127.0.0.1:{settings.http_port}", "mcp-server:8000"]
-    allowed_hosts = [*local_hosts, *([settings.site_address] if settings.site_address else [])]
+    allowed_hosts = [*local_hosts, *site_hosts(settings.site_address)]
     mcp_app = mcp.streamable_http_app(
         stateless_http=True,
         json_response=True,
