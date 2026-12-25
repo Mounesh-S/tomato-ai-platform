@@ -15,7 +15,8 @@ class FailureScope(StrEnum):
 
 
 CLIENT_ERROR_STATUSES = frozenset({400, 413, 422})
-MODEL_ERROR_STATUSES = frozenset({404, 429})
+# 503 too: Gemini and OpenAI send it for one overloaded model while the provider's other models still answer.
+MODEL_ERROR_STATUSES = frozenset({404, 429, 503})
 # One more try on the same model may succeed after these.
 TRANSIENT_STATUSES = frozenset({408, 409, 425, 500, 502, 503, 504, 529})
 

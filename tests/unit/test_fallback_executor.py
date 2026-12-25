@@ -44,7 +44,7 @@ async def test_first_model_succeeds() -> None:
 
 
 async def test_server_error_is_retried_then_provider_is_skipped() -> None:
-    alpha = ScriptedProvider("alpha", [provider_error("alpha", 503), provider_error("alpha", 503)])
+    alpha = ScriptedProvider("alpha", [provider_error("alpha", 502), provider_error("alpha", 502)])
     beta = ScriptedProvider("beta")
     report = ExecutionReport()
     completion = await build_executor(alpha, beta).complete(
@@ -60,6 +60,15 @@ async def test_rate_limit_moves_to_next_model_of_same_provider() -> None:
     alpha = ScriptedProvider("alpha", [provider_error("alpha", 429)])
     completion = await build_executor(alpha, ScriptedProvider("beta")).complete(
         CHAT_BODY, [ALPHA_SMALL, ALPHA_LARGE, BETA], make_route(), frozenset(), ExecutionReport()
+    )
+    assert alpha.called_models == ["alpha-small", "alpha-large"]
+    assert completion["model"] == "alpha-large"
+
+
+async def test_an_overloaded_model_moves_to_next_model_of_same_provider() -> None:
+    alpha = ScriptedProvider("alpha", [provider_error("alpha", 503)])
+    completion = await build_executor(alpha, ScriptedProvider("beta")).complete(
+        CHAT_BODY, [ALPHA_SMALL, ALPHA_LARGE, BETA], make_route(max_retries=1), frozenset(), ExecutionReport()
     )
     assert alpha.called_models == ["alpha-small", "alpha-large"]
     assert completion["model"] == "alpha-large"
