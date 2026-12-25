@@ -23,14 +23,18 @@ function lineDiff(before, after) {
   return h("div", { class: "diff message-block" }, lines.map(([kind, text]) => h("pre", { class: kind, text: `${kind === "add" ? "+ " : kind === "del" ? "− " : "  "}${text}` })));
 }
 
+async function promoteToProduction(team, promptName, versionNumber) {
+  await api(`/api/prompts/${encodeURIComponent(promptName)}/labels/${PRODUCTION}`, { method: "PUT", body: { version: versionNumber }, team });
+  toast(`v${versionNumber} is live. No deploy needed.`);
+}
+
 function versionCard(prompt, version, team, reload) {
   const labels = Object.entries(prompt.labels).filter(([, number]) => number === version.version).map(([label]) => label);
   const live = labels.includes(PRODUCTION);
   const productionVersion = prompt.versions.find(candidate => candidate.version === prompt.labels[PRODUCTION]);
   const promote = h("button", { class: "btn small primary", type: "button", text: "Promote to production" });
   promote.addEventListener("click", () => busy(promote, async () => {
-    await api(`/api/prompts/${encodeURIComponent(prompt.name)}/labels/${PRODUCTION}`, { method: "PUT", body: { version: version.version }, team });
-    toast(`v${version.version} is live. No deploy needed.`);
+    await promoteToProduction(team, prompt.name, version.version);
     reload();
   }));
   const compare = productionVersion && !live
@@ -64,14 +68,28 @@ function reportTable(report) {
   ], report.results);
 }
 
-function openRun(team, runId) {
+function promoteBestRow(team, report, liveVersion, onPromoted) {
+  const { prompt_version: bestVersion, model } = report.best;
+  if (bestVersion === liveVersion) return h("div", { class: "row" }, chip(`v${bestVersion} is already live`, "ok"));
+  const promote = h("button", { class: "btn small primary", type: "button", text: `Promote v${bestVersion} to production` });
+  const row = h("div", { class: "row end" }, h("span", { class: "muted", text: `Best: v${bestVersion} on ${model}. This changes the prompt only, not the model.` }), promote);
+  promote.addEventListener("click", () => busy(promote, async () => {
+    await promoteToProduction(team, report.prompt, bestVersion);
+    row.replaceChildren(chip(`v${bestVersion} is live`, "ok"));
+    onPromoted();
+  }));
+  return row;
+}
+
+function openRun(team, runId, prompts, onPromoted) {
   const slot = h("div", { class: "grid-stack" });
   let timer;
   const load = async () => {
     const report = await api(`/api/evals/runs/${runId}`, { team });
-    slot.replaceChildren(
-      h("div", { class: "row" }, chip(report.status, RUN_TONE[report.status]), h("span", { text: `${report.prompt} v${report.versions.join(", v")} on ${report.dataset}` }), chip(report.scorer, "info")),
-      reportTable(report));
+    const liveVersion = prompts.find(item => item.name === report.prompt)?.labels[PRODUCTION];
+    const summary = h("div", { class: "row" }, chip(report.status, RUN_TONE[report.status]), h("span", { text: `${report.prompt} v${report.versions.join(", v")} on ${report.dataset}` }), chip(report.scorer, "info"));
+    slot.replaceChildren(summary, reportTable(report));
+    if (report.status === "done" && report.best) slot.append(promoteBestRow(team, report, liveVersion, onPromoted));
     if (["queued", "running"].includes(report.status)) timer = setTimeout(load, REFRESH_RUNNING_MS);
   };
   openDialog("Eval report", slot, { onClose: () => clearTimeout(timer) });
@@ -136,14 +154,14 @@ export async function render({ params, navigate, refresh }) {
     { label: "Dataset", render: run => run.dataset },
     { label: "Models", render: run => run.models.join(", ") },
     { label: "Status", render: run => chip(run.status, RUN_TONE[run.status]) },
-  ], runs, { onRow: run => openRun(team, run.run_id) }) : empty("No eval runs yet");
+  ], runs, { onRow: run => openRun(team, run.run_id, prompts, refresh) }) : empty("No eval runs yet");
 
   return [
     h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", { text: "Team" }), teamPicker)),
     h("div", { class: "split" }, h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", { text: "Prompts" })), prompts.length ? promptList : empty("None yet")), detail),
     h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", { text: "Eval runs" })), runList),
     datasets.length && prompts.length
-      ? newRunForm(team, prompts, datasets, models.map(model => ({ id: model.id })), runId => { refresh(); openRun(team, runId) })
+      ? newRunForm(team, prompts, datasets, models.map(model => ({ id: model.id })), runId => { refresh(); openRun(team, runId, prompts, refresh) })
       : h("section", { class: "card" }, empty("No datasets yet", "Create one with POST /api/evals/datasets, then run v1 against v2 here.")),
   ];
 }
